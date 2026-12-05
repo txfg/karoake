@@ -8,9 +8,12 @@ import CoreAudio
 /// through on. Each buffer is turned into a pitch as it arrives and let go.
 /// No sound is kept, written or sent, only the take's list of notes.
 final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
-    /// What the take just heard of the voice and of the song, up to fifteen
-    /// times a second while something is watching, on the main queue.
-    var onHeard: ((NotchKaraokeGlimpse) -> Void)?
+    /// The picture of the take's last few seconds, up to fifteen times a
+    /// second while a page is watching, on the main queue.
+    var onShown: ((NotchKaraokeTrace) -> Void)?
+    /// The take's count, each time a stretch of singing has been judged:
+    /// twice a second at the most, page or no page, on the main queue.
+    var onCounted: ((NotchKaraokeTally) -> Void)?
     /// The microphone stopped by itself, or the take is as long as one may
     /// be. Said on the main queue.
     var onEnded: (() -> Void)?
@@ -26,9 +29,13 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
     /// Which of the microphone's channels the voice is on.
     private var channel = 0
     private var metered = false
-    private var meteredAt = 0.0
-    /// How far into the take the watcher has been shown.
-    private var shown = NotchKaraokeGlimpse.Mark()
+    /// The take's picture and count, kept whether or not anything watches:
+    /// the points are the take's, not the page's.
+    private var play = NotchKaraokePlay()
+    private var playedAt = 0.0
+    /// How far into the take they have been brought.
+    private var played = NotchKaraokeGlimpse.Mark()
+    private var counted = 0
     private var full = false
     private var stopped = false
 
@@ -73,13 +80,9 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
         }
     }
 
-    /// Whether anything is watching the voice. A watcher that comes back is
-    /// shown the take from now on, not what it missed.
+    /// Whether anything is watching the take.
     func meter(_ watched: Bool) {
-        queue.async { [self] in
-            if watched, !metered { shown = listener.heard }
-            metered = watched
-        }
+        queue.async { self.metered = watched }
     }
 
     /// Stops listening and lets the take go.
@@ -87,13 +90,15 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
         queue.async { [self] in close() }
     }
 
-    /// Stops listening and says, on the main queue, how the take went.
-    func finish(lines: [NotchKaraokeLine], completion: @escaping (NotchKaraokeReport) -> Void) {
+    /// Stops listening and says, on the main queue, how the take went and
+    /// what it counted along the way.
+    func finish(lines: [NotchKaraokeLine], completion: @escaping (NotchKaraokeReport, NotchKaraokeTally) -> Void) {
         queue.async { [self] in
             // The score first: a microphone can take its time closing.
             stopped = true
             let report = NotchKaraokeScoring.report(take: listener.take, lines: lines)
-            DispatchQueue.main.async { completion(report) }
+            let tally = play.end()
+            DispatchQueue.main.async { completion(report, tally) }
             close()
         }
     }
@@ -203,9 +208,16 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
             full = true
             DispatchQueue.main.async { [weak self] in self?.onEnded?() }
         }
-        guard metered, heard != nil, time - meteredAt >= NotchKaraokeTrace.reading else { return }
-        meteredAt = time
-        let glimpse = listener.glimpse(past: &shown)
-        DispatchQueue.main.async { [weak self] in self?.onHeard?(glimpse) }
+        guard heard != nil, time - playedAt >= NotchKaraokeTrace.reading else { return }
+        playedAt = time
+        play.hear(listener.glimpse(past: &played))
+        let tally = play.tally
+        if tally.judged != counted {
+            counted = tally.judged
+            DispatchQueue.main.async { [weak self] in self?.onCounted?(tally) }
+        }
+        guard metered else { return }
+        let trace = play.trace
+        DispatchQueue.main.async { [weak self] in self?.onShown?(trace) }
     }
 }

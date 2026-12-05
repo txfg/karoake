@@ -663,6 +663,13 @@ struct NotchKaraokeTrace {
         var end: Double
         let cents: Double
         var strength: Float
+        /// The readings it lasted, and in how many of them it was the
+        /// strongest note the song sounded.
+        var readings = 1
+        var led = 0
+        /// The song's strongest note for most of its length: the tune more
+        /// often than not, though a bass line or a chord can be louder.
+        var leads: Bool { led * 2 > readings }
     }
 
     /// The seconds a picture shows.
@@ -671,7 +678,7 @@ struct NotchKaraokeTrace {
     /// all, so each note the song sounds has one place in it.
     static let reach: Float = 6
     /// The song's notes it draws at any one moment: its strongest few.
-    static let voices = 4
+    static let voices = 3
     /// A reading stands for this long, fifteen being read a second.
     static let reading = 1.0 / 15
     /// A singer follows what they hear, so a sung note is held against what
@@ -721,7 +728,10 @@ struct NotchKaraokeTrace {
         return last
     }
 
-    mutating func add(_ glimpse: NotchKaraokeGlimpse) {
+    /// Takes a moment more of the take, and says which moments of voice
+    /// the picture gained by it, oldest first.
+    @discardableResult mutating func add(_ glimpse: NotchKaraokeGlimpse) -> [Point] {
+        var gained: [Point] = []
         song.append(contentsOf: glimpse.song)
         for frame in glimpse.frames where frame.time.isFinite && frame.level.isFinite {
             guard let heard = point(of: frame) else { continue }
@@ -743,18 +753,20 @@ struct NotchKaraokeTrace {
             if length < Self.lasting {
                 held.append(point)
             } else {
-                voice.append(contentsOf: held)
+                gained.append(contentsOf: held)
                 held.removeAll(keepingCapacity: true)
-                voice.append(point)
+                gained.append(point)
             }
         }
+        voice.append(contentsOf: gained)
         let newest = max(voice.last?.time ?? -.infinity, song.last?.time ?? -.infinity)
-        guard newest.isFinite else { return }
+        guard newest.isFinite else { return gained }
         let oldest = newest - Self.span - 0.5
         if let first = voice.firstIndex(where: { $0.time >= oldest }) { voice.removeFirst(first) } else { voice.removeAll() }
         if let first = song.firstIndex(where: { $0.time >= oldest }) { song.removeFirst(first) } else { song.removeAll() }
         if !glimpse.song.isEmpty || bars.first.map({ $0.end < oldest }) == true { bars = held(in: song) }
         follow()
+        return gained
     }
 
     mutating func clear() { self = Self() }
@@ -820,8 +832,8 @@ struct NotchKaraokeTrace {
             let end = index + 1 < song.count ? min(song[index + 1].time, reading.time + 3 * Self.reading)
                 : reading.time + Self.reading
             var next: [Bar] = []
-            for note in reading.notes.filter({ $0.strength >= 0.5 }).sorted(by: { $0.strength > $1.strength })
-                .prefix(Self.voices) {
+            for (rank, note) in reading.notes.filter({ $0.strength >= 0.5 }).sorted(by: { $0.strength > $1.strength })
+                .prefix(Self.voices).enumerated() {
                 let held = open.firstIndex { bar in
                     var offset = (bar.cents - note.cents).truncatingRemainder(dividingBy: 1_200)
                     if offset > 600 { offset -= 1_200 } else if offset < -600 { offset += 1_200 }
@@ -831,9 +843,12 @@ struct NotchKaraokeTrace {
                     var bar = open.remove(at: held)
                     bar.end = end
                     bar.strength = max(bar.strength, note.strength)
+                    bar.readings += 1
+                    if rank == 0 { bar.led += 1 }
                     next.append(bar)
                 } else {
-                    next.append(Bar(start: reading.time, end: end, cents: note.cents, strength: note.strength))
+                    next.append(Bar(start: reading.time, end: end, cents: note.cents, strength: note.strength,
+                                    led: rank == 0 ? 1 : 0))
                 }
             }
             done.append(contentsOf: open)

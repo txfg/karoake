@@ -14,6 +14,7 @@ enum NotchKaraokeTests {
         words(suite)
         videos(suite)
         scoring(suite)
+        game(suite)
         strings(suite)
     }
 
@@ -25,6 +26,7 @@ enum NotchKaraokeTests {
                      "karaoke leaves with the island and comes only when picked, never with an update")
         suite.expect(karaoke.enabledKeys == [DefaultsKey.notchKaraokeEnabled]
                      && Defaults.registeredDefaults[DefaultsKey.notchKaraokeEnabled] as? Bool == false
+                     && Defaults.registeredDefaults[DefaultsKey.notchKaraokeAuto] as? Bool == false
                      && SettingsBackupSupport.exportKeys().isSuperset(of: [DefaultsKey.notchKaraokeEnabled,
                                                                            karaoke.availabilityKey]),
                      "karaoke has one switch, off until chosen and carried by a backup")
@@ -63,6 +65,12 @@ enum NotchKaraokeTests {
         suite.expect(!NotchKaraokeSupport.isEnabled(in: defaults), "installed karaoke waits for its own switch")
         defaults.set(true, forKey: DefaultsKey.notchKaraokeEnabled)
         suite.expect(NotchKaraokeSupport.isEnabled(in: defaults), "karaoke runs once chosen with the island on")
+        suite.expect(!NotchKaraokeSupport.isAuto(in: defaults), "and listens to no song it was not asked to")
+        defaults.set(true, forKey: DefaultsKey.notchKaraokeAuto)
+        suite.expect(NotchKaraokeSupport.isAuto(in: defaults), "until every song is chosen to be scored")
+        defaults.set(false, forKey: DefaultsKey.notchKaraokeEnabled)
+        suite.expect(!NotchKaraokeSupport.isAuto(in: defaults), "which karaoke switched off takes with it")
+        defaults.set(true, forKey: DefaultsKey.notchKaraokeEnabled)
         defaults.set("music", forKey: DefaultsKey.notchHiddenModules)
         suite.expect(!NotchKaraokeSupport.isEnabled(in: defaults), "hidden music takes karaoke with it")
         defaults.removeObject(forKey: DefaultsKey.notchHiddenModules)
@@ -285,12 +293,82 @@ enum NotchKaraokeTests {
                      "and the next recording starts over")
     }
 
+    private static func game(_ suite: TestSuite) {
+        // A song of its own accord: one that plays, says where it is, has a
+        // name, and is about as long as songs are.
+        suite.expect(NotchKaraokeSupport.startsItself(on: playback())
+                     && !NotchKaraokeSupport.startsItself(on: playback(playing: false))
+                     && !NotchKaraokeSupport.startsItself(on: playback(hasPosition: false))
+                     && !NotchKaraokeSupport.startsItself(on: playback(" "))
+                     && !NotchKaraokeSupport.startsItself(on: playback(duration: 20))
+                     && !NotchKaraokeSupport.startsItself(on: playback(duration: 3_600)),
+                     "a take starts by itself on a playing song, not on a jingle, a film or a player that says nothing")
+
+        // One note carried on, handed over a few moments at a time.
+        func sung(_ judge: inout NotchKaraokeJudge, _ count: Int, from start: Int, on: Bool) {
+            let points = (start..<start + count).map {
+                NotchKaraokeTrace.Point(time: Double($0) / 30, note: 60, lean: on ? 5 : 48, on: on)
+            }
+            for chunk in stride(from: 0, to: count, by: 5) { judge.hear(Array(points[chunk..<min(count, chunk + 5)])) }
+        }
+        var judge = NotchKaraokeJudge()
+        sung(&judge, 7 * NotchKaraokeJudge.stretch, from: 0, on: true)
+        let run = judge.tally
+        suite.expect(run.judged == 7 && run.count(of: .perfect) == 7 && run.combo == 7 && run.landed && run.multiplier == 2
+                     && run.points == 4 * 100 + 3 * 200,
+                     "notes held on the song land twice a second, and a run of them comes to be worth double")
+        sung(&judge, 2 * NotchKaraokeJudge.stretch, from: 7 * NotchKaraokeJudge.stretch, on: false)
+        suite.expect(judge.tally.combo == 0 && judge.tally.longest == 7 && judge.tally.last == .miss
+                     && judge.tally.count(of: .miss) == 2 && judge.tally.points == run.points,
+                     "a miss ends the run and takes nothing back")
+        sung(&judge, NotchKaraokeJudge.least + 2, from: 9 * NotchKaraokeJudge.stretch, on: true)
+        suite.expect(judge.tally.judged == 9, "a call waits for its stretch")
+        judge.rest()
+        suite.expect(judge.tally.judged == 10 && judge.tally.last == .perfect && judge.tally.combo == 1
+                     && judge.tally.hits.reduce(0, +) == 10,
+                     "and what is in hand when the song ends is judged as it stands")
+        var quiet = NotchKaraokeJudge()
+        quiet.hear([NotchKaraokeTrace.Point(time: 0, note: 60, lean: 0, on: true)])
+        quiet.rest()
+        suite.expect(quiet.tally.judged == 0 && !quiet.tally.landed, "a scrap of sound is nobody's singing")
+
+        suite.expect(run.total(score: 100) == run.points * 2 && run.total(score: 0) == run.points
+                     && run.total(score: nil) == 0 && run.total(score: 50) % 10 == 0,
+                     "the score says what the points are worth, and a take without one has none")
+        suite.expect([0, 39, 40, 59, 60, 74, 75, 89, 90, 100].map(NotchKaraokeTally.stars(for:)) == [1, 1, 2, 2, 3, 3, 4, 4, 5, 5],
+                     "stars follow the score")
+        let best = NotchKaraokeBest(points: 5_000, score: 80, title: "Song", artist: "Artist", date: Date(timeIntervalSince1970: 0))
+        suite.expect(NotchKaraokeBest.isBeaten(nil, by: 10) && !NotchKaraokeBest.isBeaten(nil, by: 0)
+                     && NotchKaraokeBest.isBeaten(best, by: 5_010) && !NotchKaraokeBest.isBeaten(best, by: 5_000) && best.stars == 4,
+                     "the best take is only beaten by more points")
+        let kept = try? JSONDecoder().decode(NotchKaraokeBest.self, from: JSONEncoder().encode(best))
+        suite.expect(kept == best, "and is kept as it was")
+
+        let fireworks = (1...5).map { NotchKaraokeFirework(stars: $0, seed: 7) }
+        suite.expect(fireworks[0] == NotchKaraokeFirework(stars: 1, seed: 7) && fireworks[4] != NotchKaraokeFirework(stars: 5, seed: 8),
+                     "a take's firework is its own, and the same each time it is drawn")
+        suite.expect(zip(fireworks, fireworks.dropFirst()).allSatisfy { $0.sparks.count < $1.sparks.count && $0.duration <= $1.duration }
+                     && fireworks[4].bursts.count == 5 && fireworks[0].bursts.count == 1,
+                     "and the better the take, the more goes off for it")
+        suite.expect(Set((0..<60).map { NotchKaraokeFirework(stars: 3, seed: $0).side }).count == 3,
+                     "from the left of the island, the right of it or under it")
+        suite.expect(fireworks.allSatisfy { firework in
+            firework.sparks.allSatisfy { firework.place(of: $0, at: firework.duration + 0.01) == nil }
+                && firework.place(of: firework.sparks[0], at: -1) == nil
+        }, "and nothing is left in the air once it is over")
+
+        let text = FeatureStrings.notchKaraoke(.enUS)
+        suite.expect(NotchKaraokeHit.allCases.map { NotchKaraokeSupport.word(for: $0, strings: text) } == ["Miss", "Good", "Great", "Perfect"]
+                     && NotchKaraokeSupport.counts(of: run, strings: text).map(\.value) == [7, 0, 0, 0],
+                     "each call has its word, and a result lists them best first")
+    }
+
     private static func strings(_ suite: TestSuite) {
         let english = FeatureStrings.notchKaraoke(.enUS)
         for language in AppLanguage.allCases {
             let text = FeatureStrings.notchKaraoke(language)
             let strings = Mirror(reflecting: text).children.compactMap { $0.value as? String }
-            suite.expect(strings.count == 40 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
+            suite.expect(strings.count == 50 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
                          "karaoke has complete user-facing strings in \(language.rawValue)")
             if language != .enUS {
                 suite.expect(text.description != english.description && text.hint != english.hint

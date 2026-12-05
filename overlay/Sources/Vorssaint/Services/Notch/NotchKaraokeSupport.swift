@@ -7,12 +7,24 @@ import Foundation
 struct NotchKaraokeResult: Equatable {
     let title: String
     let report: NotchKaraokeReport
+    /// What was counted as it was sung.
+    var tally = NotchKaraokeTally()
+    /// The take's points, once its score has said what that count is worth.
+    var points = 0
+    /// No take before it had as many.
+    var newBest = false
 }
 
 /// What karaoke decides without a microphone in hand, so the tests can ask.
 enum NotchKaraokeSupport {
     /// How long a finished take's score stays under the island.
     static let scoreStay = 8.0
+    /// How long its points stay beside the island, fireworks and all.
+    static let pointsStay = 5.0
+    /// A take that starts by itself is of a song, not of a clip or of an
+    /// hour's mix: one this many seconds long at least, and at most.
+    static let autoLeast = 60.0
+    static let autoMost = 12.0 * 60
     /// How many times one take asks to read its song's sound: a browser moves
     /// its sound between processes, and macOS answers a first request for
     /// system audio with a prompt that may take a while to be read.
@@ -42,6 +54,19 @@ enum NotchKaraokeSupport {
         NotchSupport.isEnabled(in: defaults) && AppFeature.notchKaraoke.isAvailable(in: defaults)
             && defaults.bool(forKey: DefaultsKey.notchKaraokeEnabled)
             && NotchSupport.modules(in: defaults).contains(.music)
+    }
+
+    /// Whether a take starts by itself with each song, and not only when it
+    /// is asked for.
+    static func isAuto(in defaults: UserDefaults = .standard) -> Bool {
+        isEnabled(in: defaults) && defaults.bool(forKey: DefaultsKey.notchKaraokeAuto)
+    }
+
+    /// Whether `playback` is a song a take may start on by itself: one that
+    /// is playing, says where it is, and is about as long as songs are.
+    static func startsItself(on playback: NotchPlayback) -> Bool {
+        playback.isPlaying && playback.hasPosition && playback.duration >= autoLeast && playback.duration <= autoMost
+            && !song(of: playback).title.isEmpty
     }
 
     /// The song a take belongs to: its name, and the player it plays in.
@@ -139,6 +164,21 @@ enum NotchKaraokeSupport {
     static func parts(of report: NotchKaraokeReport, strings: NotchKaraokeStrings) -> [(title: String, value: Int?)] {
         [(strings.pitch, report.pitch), (strings.timing, report.timing),
          (strings.lines, report.lines), (strings.steadiness, report.steadiness)]
+    }
+
+    /// How a stretch of singing landed, in a word.
+    static func word(for hit: NotchKaraokeHit, strings: NotchKaraokeStrings) -> String {
+        switch hit {
+        case .perfect: return strings.perfect
+        case .great: return strings.great
+        case .good: return strings.good
+        case .miss: return strings.miss
+        }
+    }
+
+    /// How many stretches landed each way, best first, for a result to list.
+    static func counts(of tally: NotchKaraokeTally, strings: NotchKaraokeStrings) -> [(title: String, value: Int)] {
+        [NotchKaraokeHit.perfect, .great, .good, .miss].map { (word(for: $0, strings: strings), tally.count(of: $0)) }
     }
 
     // MARK: A video's song

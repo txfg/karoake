@@ -6,6 +6,8 @@ import SwiftUI
 /// Karaoke on the music page, beside lyrics and the queue: a way to start,
 /// the words while singing, and the score once the song is over.
 struct NotchKaraokeView: View {
+    /// A way to shut the page, where the player's own button is out of sight.
+    var close: (() -> Void)?
     @ObservedObject private var service = NotchKaraokeService.shared
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var l10n = L10n.shared
@@ -18,16 +20,29 @@ struct NotchKaraokeView: View {
             case .starting, .singing:
                 singing
             case .finished:
-                if let result = service.result { NotchKaraokeResultView(result: result, again: service.start) }
+                if let result = service.result {
+                    NotchKaraokeResultView(result: result, again: service.start, close: close)
+                }
             case .idle:
                 if permissions.microphone == .denied {
                     NotchEmptyView(symbol: "mic.slash", message: text.needsMicrophone) {
-                        NotchPillButton(title: text.openSettings, prominent: true,
-                                        action: permissions.openMicrophoneSettings)
+                        HStack(spacing: 8) {
+                            NotchPillButton(title: text.openSettings, prominent: true,
+                                            action: permissions.openMicrophoneSettings)
+                            closeButton
+                        }
                     }
                 } else {
-                    NotchEmptyView(symbol: symbol, message: message) {
-                        NotchPillButton(title: text.start, prominent: true, action: service.start)
+                    VStack(spacing: 0) {
+                        NotchEmptyView(symbol: symbol, message: message) {
+                            HStack(spacing: 8) {
+                                NotchPillButton(title: text.start, prominent: true, action: service.start)
+                                closeButton
+                            }
+                        }
+                        if let best = service.best {
+                            NotchKaraokeBestView(best: best, cover: service.bestCover, text: text)
+                        }
                     }
                 }
             }
@@ -46,6 +61,10 @@ struct NotchKaraokeView: View {
         case .position: return FeatureStrings.notchMusicExtras(l10n.language).noPosition
         case nil: return text.ready
         }
+    }
+
+    @ViewBuilder private var closeButton: some View {
+        if let close { NotchPillButton(title: l10n.s.menuClose, action: close) }
     }
 
     private var symbol: String {
@@ -76,13 +95,20 @@ struct NotchKaraokeView: View {
             NotchKaraokeLyrics(missing: NotchLyricsSupport.isEnabled() ? text.noLyrics : text.lyricsOff)
                 .frame(maxWidth: .infinity, minHeight: pictured ? 54 : nil, maxHeight: pictured ? nil : .infinity)
             if pictured {
+                // The count sits over the oldest of the picture, clear of
+                // where the voice is drawn as it is sung.
                 NotchKaraokeLaneView(meter: service.meter)
                     .frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity)
+                    .overlay(alignment: .topLeading) {
+                        NotchKaraokeCount(meter: service.meter, text: text).padding(.horizontal, 8).padding(.top, 5)
+                    }
             }
             HStack(spacing: 10) {
                 NotchKaraokeMeterView(meter: service.meter, text: text)
+                if !pictured { NotchKaraokeCount(meter: service.meter, text: text) }
                 Spacer(minLength: 0)
                 NotchPillButton(title: text.finish, prominent: true, action: service.finish)
+                closeButton
             }
         }
     }
@@ -167,10 +193,92 @@ private struct NotchKaraokeMeterView: View {
     }
 }
 
+/// The take's count as it is sung: how the last stretch landed, how many
+/// have landed in a row and what that multiplies the next by, and the points
+/// so far.
+struct NotchKaraokeCount: View {
+    @ObservedObject var meter: NotchKaraokeMeter
+    let text: NotchKaraokeStrings
+    /// On a plate of the island's black, for under the island. Nothing is
+    /// shown there until there is something to count.
+    var plated = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if plated {
+            if meter.tally.judged > 0 {
+                row.padding(.horizontal, 12).padding(.vertical, 5).background(.black, in: Capsule())
+            }
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
+        let tally = meter.tally
+        return HStack(spacing: 7) {
+            if let hit = tally.last {
+                Text(NotchKaraokeSupport.word(for: hit, strings: text))
+                    .font(.system(size: 12, weight: .heavy))
+                    .foregroundStyle(Self.colour(hit))
+                    // Each call is a new word, so the same one twice pops twice.
+                    .id(tally.judged)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 1.7).combined(with: .opacity))
+            }
+            if tally.combo > 1 {
+                Text("\(tally.combo) \(text.combo)")
+                    .font(.system(size: 11, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+            if tally.multiplier > 1 {
+                Text("×\(tally.multiplier)")
+                    .font(.system(size: 11, weight: .heavy))
+                    .foregroundStyle(Self.heat(tally.multiplier))
+                    .padding(.horizontal, 5)
+                    .background(Self.heat(tally.multiplier).opacity(0.2), in: Capsule())
+            }
+            Text(tally.points.formatted())
+                .font(.system(size: 13, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .contentTransition(.numericText(value: Double(tally.points)))
+        }
+        .lineLimit(1)
+        .fixedSize()
+        .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.58), value: tally.judged)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text.points)
+        .accessibilityValue(tally.points.formatted())
+    }
+
+    static func colour(_ hit: NotchKaraokeHit) -> Color {
+        switch hit {
+        case .perfect: return Color(hue: 0.12, saturation: 0.8, brightness: 1)
+        case .great: return Color(hue: 0.36, saturation: 0.6, brightness: 0.95)
+        case .good: return Color(hue: 0.53, saturation: 0.55, brightness: 1)
+        case .miss: return Color.white.opacity(0.4)
+        }
+    }
+
+    /// A combo's multiplier warms as it grows.
+    private static func heat(_ multiplier: Int) -> Color {
+        switch multiplier {
+        case 4...: return Color(hue: 0.95, saturation: 0.7, brightness: 1)
+        case 3: return Color(hue: 0.07, saturation: 0.8, brightness: 1)
+        default: return Color(hue: 0.12, saturation: 0.8, brightness: 1)
+        }
+    }
+}
+
 /// The last few seconds of the take, moving from right to left as they are
-/// sung: the notes the song sounded as bars, and the voice as a line over
-/// them, white while it is on one of them. The newest moment is at the right
-/// edge. The song is only known as it plays, so nothing is drawn ahead of it.
+/// sung. The bars are the notes the song sounded, the brightest of them the
+/// one it sounded loudest, which is the tune more often than not, and an
+/// arrow at the right edge points at that one now: it is the note to sing.
+/// The voice is the line over them, white while it is on one of the song's
+/// notes, and the stretch of a bar it was sung on is left lit in gold. The
+/// newest moment is at the right edge. The song is only known as it plays,
+/// so nothing is drawn ahead of it.
 private struct NotchKaraokeLaneView: View {
     /// Watched for whether the take is being heard. The picture itself is
     /// read as it is drawn, on the timeline's clock, which stops with the song.
@@ -181,7 +289,8 @@ private struct NotchKaraokeLaneView: View {
             Canvas { context, size in
                 // Named so that each tick of the timeline draws again.
                 _ = timeline.date
-                Self.draw(meter.trace, at: meter.moving ? ProcessInfo.processInfo.systemUptime : meter.heardAt,
+                Self.draw(meter.trace, combo: meter.tally.combo,
+                          at: meter.moving ? ProcessInfo.processInfo.systemUptime : meter.heardAt,
                           in: &context, size: size)
             }
         }
@@ -190,7 +299,10 @@ private struct NotchKaraokeLaneView: View {
         .accessibilityHidden(true)
     }
 
-    private static func draw(_ trace: NotchKaraokeTrace, at now: Double, in context: inout GraphicsContext, size: CGSize) {
+    private static let gold = Color(hue: 0.12, saturation: 0.8, brightness: 1)
+
+    private static func draw(_ trace: NotchKaraokeTrace, combo: Int, at now: Double,
+                             in context: inout GraphicsContext, size: CGSize) {
         guard size.width > 0, size.height > 0 else { return }
         let perSecond = size.width / CGFloat(NotchKaraokeTrace.span)
         let perNote = size.height / CGFloat(2 * NotchKaraokeTrace.reach)
@@ -198,14 +310,43 @@ private struct NotchKaraokeLaneView: View {
         func x(_ time: Double) -> CGFloat { size.width - CGFloat(now - time) * perSecond }
         func y(_ note: Float) -> CGFloat { CGFloat(top - note) * perNote }
 
+        // The note to sing stands out from the ones sounding with it.
+        var aim: CGFloat?
         for bar in trace.bars {
             let start = max(0, x(bar.start))
             let end = min(size.width, x(bar.end))
             guard end - start >= 1 else { continue }
-            let shade = Color.white.opacity(0.1 + 0.1 * Double(bar.strength))
-            let rect = CGRect(x: start, y: y(trace.note(for: bar.cents)) - 3, width: end - start, height: 6)
-            context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(shade))
+            let height: CGFloat = bar.leads ? 8 : 4
+            let shade = Color.white.opacity(bar.leads ? 0.34 : 0.07 + 0.06 * Double(bar.strength))
+            let middle = y(trace.note(for: bar.cents))
+            let rect = CGRect(x: start, y: middle - height / 2, width: end - start, height: height)
+            context.fill(Path(roundedRect: rect, cornerRadius: height / 2), with: .color(shade))
+            if bar.leads, now - bar.end < 0.3 { aim = middle }
         }
+        if let aim {
+            var arrow = Path()
+            arrow.move(to: CGPoint(x: size.width - 1, y: aim - 5))
+            arrow.addLine(to: CGPoint(x: size.width - 8, y: aim))
+            arrow.addLine(to: CGPoint(x: size.width - 1, y: aim + 5))
+            arrow.closeSubpath()
+            context.fill(arrow, with: .color(Color.white.opacity(0.9)))
+        }
+
+        // Where the voice was on a note, that stretch of the note is lit.
+        var lit = Path()
+        var before: NotchKaraokeTrace.Point?
+        for point in trace.voice {
+            if point.on, let before, before.on, NotchKaraokeTrace.carries(before, point) {
+                let from = trace.place(before.note - before.lean / 100)
+                let to = trace.place(point.note - point.lean / 100)
+                if abs(from - to) < 0.5 {
+                    lit.move(to: CGPoint(x: x(before.time), y: y(from)))
+                    lit.addLine(to: CGPoint(x: x(point.time), y: y(to)))
+                }
+            }
+            before = point
+        }
+        context.stroke(lit, with: .color(gold.opacity(0.55)), style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
 
         // One line for the notes that are on the song's and one for the rest,
         // each broken where the voice stopped or leapt.
@@ -237,28 +378,104 @@ private struct NotchKaraokeLaneView: View {
         // the two colours apart poorly.
         context.stroke(off, with: .color(Color.orange), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
         context.stroke(on, with: .color(Color.white), style: StrokeStyle(lineWidth: 2.8, lineCap: .round, lineJoin: .round))
-        if let latest = trace.latest(at: now) {
-            let dot = CGRect(x: x(latest.time) - 4, y: y(trace.place(latest.note)) - 4, width: 8, height: 8)
-            context.fill(Path(ellipseIn: dot), with: .color(latest.on ? Color.white : Color.orange))
+        guard let latest = trace.latest(at: now) else { return }
+        let head = CGPoint(x: x(latest.time), y: y(trace.place(latest.note)))
+        let dot = CGRect(x: head.x - 4, y: head.y - 4, width: 8, height: 8)
+        context.fill(Path(ellipseIn: dot), with: .color(latest.on ? Color.white : Color.orange))
+        // A run of notes that landed throws sparks off the voice, more of
+        // them the longer it holds.
+        guard latest.on, combo >= 5 else { return }
+        var sparks = Path()
+        for spark in 0..<(combo >= 30 ? 6 : combo >= 15 ? 4 : 2) {
+            // Each drifts back from the voice and fades, then starts over.
+            let turn = now * 1.6 + Double(spark) * 0.37
+            let age = turn - turn.rounded(.down)
+            let seed = Double(spark) * 2.4 + turn.rounded(.down) * 1.7
+            let centre = CGPoint(x: head.x - 6 - CGFloat(age) * 26, y: head.y + CGFloat(sin(seed)) * 9)
+            let arm = 3.4 * CGFloat(1 - age)
+            sparks.move(to: CGPoint(x: centre.x - arm, y: centre.y))
+            sparks.addLine(to: CGPoint(x: centre.x + arm, y: centre.y))
+            sparks.move(to: CGPoint(x: centre.x, y: centre.y - arm))
+            sparks.addLine(to: CGPoint(x: centre.x, y: centre.y + arm))
         }
+        context.stroke(sparks, with: .color(gold), style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
     }
 }
 
-/// How a take went: the score, its four parts, and the few remarks it earned.
+/// The best take there has been, under the invitation to sing: its song's
+/// cover, the song, and its points.
+private struct NotchKaraokeBestView: View {
+    let best: NotchKaraokeBest
+    let cover: NSImage?
+    let text: NotchKaraokeStrings
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Group {
+                if let cover {
+                    Image(nsImage: cover).resizable().aspectRatio(contentMode: .fill)
+                } else {
+                    Image(systemName: "crown.fill").font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
+                }
+            }
+            .frame(width: 26, height: 26)
+            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(text.best).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+                Text(best.artist.isEmpty ? best.title : "\(best.title) · \(best.artist)")
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(best.points.formatted()).font(.system(size: 13, weight: .bold)).monospacedDigit()
+                NotchKaraokeStars(lit: best.stars, size: 7)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(text.best): \(best.title), \(text.points) \(best.points)")
+    }
+}
+
+/// How a take went: its points and stars, the score with its four parts,
+/// how its stretches landed, and the few remarks it earned.
 private struct NotchKaraokeResultView: View {
     let result: NotchKaraokeResult
     let again: () -> Void
+    var close: (() -> Void)?
     @ObservedObject private var l10n = L10n.shared
 
     var body: some View {
         let text = FeatureStrings.notchKaraoke(l10n.language)
         let remarks = NotchKaraokeFeedback.bullets(for: result.report, strings: text)
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 16) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 12) {
                 if let score = result.report.score {
+                    Text(result.points.formatted())
+                        .font(.system(size: 24, weight: .heavy))
+                        .monospacedDigit()
+                        .accessibilityLabel("\(text.points) \(result.points)")
+                    VStack(alignment: .leading, spacing: 2) {
+                        NotchKaraokeStars(lit: NotchKaraokeTally.stars(for: score))
+                        if result.newBest {
+                            Text(text.newBest)
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(NotchKaraokeCount.colour(.perfect))
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+                NotchPillButton(title: text.again, prominent: true, action: again)
+                if let close { NotchPillButton(title: l10n.s.menuClose, action: close) }
+            }
+            if let score = result.report.score {
+                HStack(alignment: .center, spacing: 16) {
                     VStack(spacing: 0) {
                         Text("\(score)")
-                            .font(.system(size: 28, weight: .light))
+                            .font(.system(size: 22, weight: .light))
                             .monospacedDigit()
                         Text(text.score).font(.caption).foregroundStyle(.secondary)
                     }
@@ -277,9 +494,20 @@ private struct NotchKaraokeResultView: View {
                         }
                     }
                     .font(.caption)
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
-                NotchPillButton(title: text.again, prominent: true, action: again)
+            }
+            if result.tally.judged > 0 {
+                // How the stretches of it landed, and the longest run of them.
+                HStack(spacing: 10) {
+                    ForEach(NotchKaraokeSupport.counts(of: result.tally, strings: text), id: \.title) { count in
+                        Text("\(count.title) \(count.value)").foregroundStyle(.secondary)
+                    }
+                    Text("\(result.tally.longest) \(text.combo)").foregroundStyle(.secondary)
+                }
+                .font(.caption)
+                .monospacedDigit()
+                .lineLimit(1)
             }
             if !result.title.isEmpty {
                 Text(result.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)

@@ -23,6 +23,7 @@ enum DefaultsKey {
     static let notchEnabled = "notchEnabled"
     static let notchHiddenModules = "notchHiddenModules"
     static let notchKaraokeEnabled = "notchKaraokeEnabled"
+    static let notchKaraokeAuto = "notchKaraokeAuto"
 }
 
 enum AppFeature: String {

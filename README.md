@@ -1,8 +1,9 @@
 # Karaoke for Vorssaint
 
 Sing along to whatever your Mac is playing. The lyrics float under the
-Dynamic Island, and when the song ends you get a score and a few plain
-remarks about how it went.
+Dynamic Island, points and combos count up as you sing, and when the song ends
+its points come out of the notch with a firework as big as the take was good,
+followed by a score and a few plain remarks about how it went.
 
 This is an add-on for [Vorssaint](https://github.com/vorssaint/vorssaint-utils),
 kept as new files plus one patch against a pinned upstream commit. It follows
@@ -37,19 +38,87 @@ That builds Vorssaint's separate Developer variant with karaoke in it. Then:
 2. For floating lyrics, turn on **Lyrics** and its online lookup in the same
    settings, or import an `.lrc` file. Without timed lyrics a take is still
    scored on pitch.
-3. Play a song, open the island's music page, press the microphone, **Start singing**.
+3. Play a song, open the island's music page, press the microphone to the
+   left of the playback buttons, **Start singing**. Or turn on *Score every
+   song* and just sing (see [Every song](#every-song)).
 
-While you sing, the page draws the last six seconds: the notes the song is
-sounding as bars, and your voice as a line over them, white and thick where it
-is on one of those notes, orange and thin where it is off. Everything is drawn
-in one octave, so your line sits beside the bar of the same note whichever
-octave you sing in. The small gauge beside Finish shows how far the note you
-are holding is from the nearest one, flat to the left and sharp to the right.
+### Which note to sing
 
-It is a picture of what was just sung, not of what comes next: the song is
-only known as it plays. White means "on a note the song is sounding", which is
-kinder than the score: the score also checks that it was the right moment and
-not luck. With Reduce Motion on, the picture is left out and the gauge stays.
+While you sing, the page draws the last six seconds, newest at the right edge:
+
+- **Bars** are the notes the song is sounding, at most three at a time. The
+  **bright, thick bar** is the one the song sounds loudest, and a small
+  **arrow at the right edge** points at it now. That is the note to aim for.
+  The thin, faint bars are the other notes sounding with it (chords, bass).
+- **Your voice** is the line: white and thick while it is on one of the song's
+  notes, orange and thin while it is off. Get the white dot onto the arrow.
+- Where you held a note on a bar, that stretch of the bar is **left lit in
+  gold**, so the picture shows what you hit.
+
+Everything is drawn in one octave, so your line sits beside the bar of the same
+note whichever octave you sing in. The small gauge beside Finish shows how far
+the note you are holding is from the nearest one, flat to the left and sharp to
+the right.
+
+The loudest note is the tune more often than not, but not always: the song is
+heard whole, and telling the singer from the band would mean separating the
+vocals, which this deliberately does not do. A loud bass line or guitar can
+take the bright bar for a moment. It is also a picture of what was just sung,
+not of what comes next: the song is only known as it plays. With Reduce Motion
+on, the picture is left out and the gauge and the count stay.
+
+### Points
+
+Each half second or so of a held note is called as it is sung:
+
+| Call | When | Worth |
+|---|---|---|
+| Perfect | on the song's note nearly all of it, within 15 cents | 100 |
+| Great | on it three quarters of the time | 70 |
+| Good | on it half of the time | 40 |
+| Miss | less | 0, and the combo starts over |
+
+Calls in a row that are not a miss are the **combo**, and a combo multiplies
+what the next call is worth: ×2 from 5, ×3 from 15, ×4 from 30. The call, the
+combo and the points show over the picture and under the closed island, and a
+long combo throws sparks off your voice in the picture.
+
+When the song ends, the careful score (below) decides what the points were
+worth: they are multiplied by 1 + score/100, so a take the score calls luck
+keeps its count and one it calls right is doubled. Stars follow the score:
+five from 90, four from 75, three from 60, two from 40.
+
+The points then **come out of the notch** on a side picked for that take (left,
+right or below) with the stars, the score and a firework: one grey puff for
+one star, a full coloured finale with rings and falling glitter for five. Each
+take's firework is laid out from that take, so no two are the same. It stays
+five seconds, steps aside if the island has something of its own to say, and
+with Reduce Motion on the points simply appear.
+
+### Every song
+
+*Score every song* (island music settings, under karaoke's switch, off unless
+you turn it on) starts a take by itself whenever a song between one and twelve
+minutes long plays, so there is no button to press.
+
+- **The microphone is on whenever music plays**, and macOS shows its orange
+  indicator for as long. The player's output is read for as long too.
+- Until you actually sing, nothing shows, no lyrics are looked up and the Mac
+  is not kept awake. The first note that lands brings out the words and the
+  count, from there on it is a take like any other.
+- A song nobody sang along with ends without a score or a firework.
+- It never asks for the microphone by itself: allow it once with Start.
+- Pressing Finish, or the microphone button's Start, works as before. A song
+  you finished early is not started again until the next one.
+
+### Best take
+
+The take with the most points is kept: its points, score, the song's title and
+artist, the date, and a small copy of the cover. It shows under the Start
+button, and a take that beats it says **New best** on its points. It lives in
+`~/Library/Application Support/<the app's bundle id>/Karaoke/` (`best.json`
+and `cover.jpg`), readable only by your account. Delete that folder to start
+over.
 
 macOS asks for the microphone on the first take, and for system audio recording
 so the song's notes can be read. A take ends with the song, when you press
@@ -132,9 +201,12 @@ result says so: that can tell flat from sharp, not a wrong note from a right one
 - **A score after the player has quit.** The full result lives on the music
   page, which Vorssaint shows only while something is playing. If the player
   quits as the song ends, only the short score under the island is seen.
-- **The melody among the bars.** The picture shows every note sounding in the
-  song, chords and bass included, folded into one octave. It cannot mark which
-  of them is the tune.
+- **The melody among the bars, for certain.** The picture marks the note the
+  song sounds loudest, which is usually the tune. Where the band is louder than
+  the singer it marks the band.
+- **Points for the right moment.** Points are counted from the picture, so a
+  note the song happens to be sounding counts when it is sung. The score is
+  stricter, and is what the points are multiplied by in the end.
 - **Speakers.** With the song playing out loud the microphone hears it too.
   What the song drowns is left out, and the report says to use headphones.
 - **Calibration.** The numbers come from synthetic singers and songs. They have
@@ -145,7 +217,10 @@ result says so: that can tell flat from sharp, not a wrong note from a right one
 Measured in a Linux x86 container with the engine's own plain-Swift transforms:
 listening takes about 0.55% of one core while you sing, a take grows by about
 215 KB a minute, and scoring a ten-minute take takes about 80 ms, once. Nothing
-runs between takes, and a take keeps the Mac and its display awake.
+runs between takes, and a take keeps the Mac and its display awake. With
+*Score every song* on, that listening runs whenever music plays; the Mac is
+kept awake only once somebody sings. The firework is drawn for about three
+seconds and its clock then stops.
 
 ## Feedback
 
@@ -165,11 +240,15 @@ the numbers.
 ## Privacy
 
 A take is a list of pitches. No audio is stored, written or sent, and the
-microphone is open only from Start to the end of the take. If the Mac would
+microphone is open only from Start to the end of the take, unless you turned
+on *Score every song*, when it is open whenever a song plays. The only thing
+kept between launches is the best take: its numbers, the song's title and
+artist, and its cover, in a file only your account can read. If the Mac would
 pick a Bluetooth headset's microphone, its own or a USB one is used instead
 where there is one, because a headset drops to call quality while its
 microphone is on. Lyrics are looked up online during a take only once you have
-agreed to online lookup, on the lyrics page or on karaoke's own. With karaoke
+agreed to online lookup, on the lyrics page or on karaoke's own, and for a
+take that started by itself only once you are heard singing. With karaoke
 on, a music video the lookup found nothing for is asked for again by its
 song's plain title and artist, at the same catalog and nowhere else, whether
 or not a take is running.
@@ -178,8 +257,8 @@ or not a take is running.
 
 | Path | What |
 |---|---|
-| `overlay/` | New files, laid out as in Vorssaint: engine, service, island page, floating stage, strings in 15 languages, tests |
-| `patches/vorssaint.patch` | Edits to existing Vorssaint files: catalog entry, settings switch, music page button, audio reader seam, the island's room for a third toggle, borrowed words in the lyrics page, permission texts, privacy and permission docs |
+| `overlay/` | New files, laid out as in Vorssaint: engine, points, service, island page, floating stage, strings in 15 languages, tests |
+| `patches/vorssaint.patch` | Edits to existing Vorssaint files: catalog entry, settings switches, the button beside the playback buttons, audio reader seam, borrowed words in the lyrics page, permission texts, privacy and permission docs |
 | `UPSTREAM` | The Vorssaint commit the patch is made against |
 | `Tools/apply.sh` | Clones that commit and applies both |
 | `Package.swift`, `Engine/` | Scaffolding that builds and tests the engine on its own, off a Mac. Not part of what goes into Vorssaint |
@@ -188,7 +267,7 @@ or not a take is running.
 
 | | |
 |---|---|
-| Engine and take logic, 47 tests on synthetic singers and songs (`swift test`) | passing on Linux, Swift 6.0.3 |
+| Engine, points and take logic, 54 tests on synthetic singers and songs (`swift test`) | passing on Linux, Swift 6.0.3 |
 | Patch applies cleanly to the pinned commit | checked |
 | Vorssaint's test source generator still runs with the new tests | checked |
 | Every changed or new Swift file parses | checked |
@@ -196,6 +275,7 @@ or not a take is running.
 | The app compiles, signs, installs and runs with karaoke in it (`./build.sh --dev --install`) | done once, on an Apple Silicon Mac with the macOS 26 SDK |
 | Vorssaint's own test suite passes with karaoke in it | **not yet**: `.github/workflows` here runs it on a Mac once pushed |
 | The live pitch picture, and words borrowed for a video | logic tested on Linux (the second against Vorssaint's real lyrics matcher); their drawing and the tap to line up **not yet** compiled or seen on a Mac |
+| Points, fireworks, scoring every song, the best take and the moved button | logic tested on Linux; **not yet** compiled or seen on a Mac |
 | Microphone, system audio and a scored take on a real Mac | one take, a YouTube video through the speakers: it started, listened and scored |
 | The floating lyrics beside Mission Control, Spaces and screen sharing | **not yet** |
 | Scores against real singers and real songs | **not yet**: synthetic audio only |

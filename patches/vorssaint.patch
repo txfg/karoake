@@ -322,22 +322,24 @@ index 2c1f32f..a77601c 100644
              if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
              else { NotchNotificationService.shared.stop() }
 diff --git a/Sources/Vorssaint/Core/Defaults.swift b/Sources/Vorssaint/Core/Defaults.swift
-index c384b70..1b85d12 100644
+index c384b70..4ca4e98 100644
 --- a/Sources/Vorssaint/Core/Defaults.swift
 +++ b/Sources/Vorssaint/Core/Defaults.swift
-@@ -933,6 +933,7 @@ enum DefaultsKey {
+@@ -933,6 +933,8 @@ enum DefaultsKey {
      static let notchLyricsOnline = "notchLyricsOnline"
      static let notchBrowserCovers = "notchBrowserCovers"
      static let notchLiveEqualizer = "notchLiveEqualizer"
 +    static let notchKaraokeEnabled = "notchKaraokeEnabled"
++    static let notchKaraokeAuto = "notchKaraokeAuto"
      static let notchQueueEnabled = "notchQueueEnabled"
      static let notchDownloadsEnabled = "notchDownloadsEnabled"
      static let notchDownloadsFolderBookmark = "notchDownloadsFolderBookmark"
-@@ -1596,6 +1597,7 @@ enum Defaults {
+@@ -1596,6 +1598,8 @@ enum Defaults {
          DefaultsKey.notchLyricsOnline: false,
          DefaultsKey.notchBrowserCovers: false,
          DefaultsKey.notchLiveEqualizer: false,
 +        DefaultsKey.notchKaraokeEnabled: false,
++        DefaultsKey.notchKaraokeAuto: false,
          DefaultsKey.notchQueueEnabled: true,
          DefaultsKey.notchDownloadsEnabled: true,
          DefaultsKey.notchWatchEnabled: true,
@@ -758,7 +760,7 @@ index 57ddaac..49ceabe 100644
  }
  
 diff --git a/Sources/Vorssaint/Services/Notch/NotchService.swift b/Sources/Vorssaint/Services/Notch/NotchService.swift
-index a9853c4..e7b6d52 100644
+index a9853c4..c843846 100644
 --- a/Sources/Vorssaint/Services/Notch/NotchService.swift
 +++ b/Sources/Vorssaint/Services/Notch/NotchService.swift
 @@ -925,6 +925,7 @@ final class NotchService: ObservableObject {
@@ -769,50 +771,7 @@ index a9853c4..e7b6d52 100644
          let launcher = QuickLauncherService.shared
          return pageSize(in: expandedGeometry, module: showingAppPanel ? .tools : selected,
                          detail: selectedMetric != nil, panel: showingAppPanel,
-@@ -949,18 +950,26 @@ final class NotchService: ObservableObject {
-     func previewGeometry(for module: NotchModule) -> NotchGeometry {
-         var result = geometry.page(module, controls: NotchSupport.controls(),
-                                    sectionsButton: !NotchQuickAccessConfiguration.current().actions.contains(.explore))
--        if result.pageTop == .wrapsCamera { result.pageTrailingControls = playerToggleCount }
-+        if result.pageTop == .wrapsCamera {
-+            result.pageTrailingControls = playerToggleCount
-+            result.pageTrailingCapacity = playerToggleCapacity
-+        }
-         return result
-     }
- 
--    /// The lyrics and queue toggles the player hands its row while a song
--    /// plays, read as the page reads them.
-+    /// The lyrics, queue and karaoke toggles the player hands its row while a
-+    /// song plays, read as the page reads them.
-     private var playerToggleCount: Int {
--        guard NotchMusicService.shared.playback != nil else { return 0 }
-+        NotchMusicService.shared.playback != nil ? playerToggleCapacity : 0
-+    }
-+
-+    /// As many as a song would bring, whether or not one plays.
-+    private var playerToggleCapacity: Int {
-         let defaults = UserDefaults.standard
-         var count = 0
-         if defaults.bool(forKey: DefaultsKey.notchLyricsEnabled), AppFeature.notchLyrics.isAvailable { count += 1 }
-         if defaults.bool(forKey: DefaultsKey.notchQueueEnabled), AppFeature.notchQueue.isAvailable { count += 1 }
-+        if defaults.bool(forKey: DefaultsKey.notchKaraokeEnabled), AppFeature.notchKaraoke.isAvailable { count += 1 }
-         return count
-     }
- 
-@@ -1012,7 +1021,10 @@ final class NotchService: ObservableObject {
-         result.requiresFullWidthHeader = selected == .captures && captureActions != nil
-             && !showingSections && !showingAppPanel && selectedMetric == nil
-         result.pageTop = expandedPageTop
--        if result.pageTop == .wrapsCamera { result.pageTrailingControls = playerToggleCount }
-+        if result.pageTop == .wrapsCamera {
-+            result.pageTrailingControls = playerToggleCount
-+            result.pageTrailingCapacity = playerToggleCapacity
-+        }
-         // Under a preset each page takes the width it needs, up to the
-         // preset's; the gallery, details and the empty island keep the chosen
-         // width, and lead their row with their own way back instead of the
-@@ -1239,10 +1251,13 @@ final class NotchService: ObservableObject {
+@@ -1239,10 +1240,13 @@ final class NotchService: ObservableObject {
      /// The island's window and its copies on other displays, as shown.
      private var islandWindowIDs: Set<CGWindowID> {
          let panels: [NotchPanel?] = [panel] + mirrors.values.map { $0.host.panel }
@@ -827,7 +786,7 @@ index a9853c4..e7b6d52 100644
      }
  
      /// Every island window, whatever the "show in captures" preference says.
-@@ -1286,6 +1301,7 @@ final class NotchService: ObservableObject {
+@@ -1286,6 +1290,7 @@ final class NotchService: ObservableObject {
          NotchCalendarService.shared.syncWithPreferences()
          NotchNotificationService.shared.syncWithPreferences()
          NotchAudioLevelService.shared.syncWithPreferences()
@@ -835,7 +794,7 @@ index a9853c4..e7b6d52 100644
          AgentUsageService.shared.syncWithPreferences()
          followsPointer = displayPreference == .pointer || displayPreference == .all
          showsOnAllDisplays = displayPreference == .all
-@@ -1374,6 +1390,8 @@ final class NotchService: ObservableObject {
+@@ -1374,6 +1379,8 @@ final class NotchService: ObservableObject {
          preferenceSyncWork?.cancel(); preferenceSyncWork = nil
          hotkey.unregister()
          if shortcutRegistrationFailed { shortcutRegistrationFailed = false }
@@ -844,7 +803,7 @@ index a9853c4..e7b6d52 100644
          NotchLyricsService.shared.stop()
          NotchFileToolsService.shared.stop()
          AgentUsageService.shared.stop()
-@@ -5103,9 +5121,11 @@ final class NotchService: ObservableObject {
+@@ -5103,9 +5110,11 @@ final class NotchService: ObservableObject {
          guard running, !suspended else { releaseMonitor(); return }
          if fullscreenCompact {
              CameraPreviewService.shared.hideEmbedded()
@@ -853,18 +812,19 @@ index a9853c4..e7b6d52 100644
 +            // take goes on behind a video that fills the screen.
              let copiesShowMusic = showsCopies && NotchSupport.watchesMusicActivity()
 -            if copiesShowMusic { NotchMusicService.shared.start() } else { NotchMusicService.shared.stop() }
-+            if copiesShowMusic || NotchKaraokeService.shared.isSinging { NotchMusicService.shared.start() }
++            if copiesShowMusic || NotchKaraokeService.shared.followsPlayer { NotchMusicService.shared.start() }
 +            else { NotchMusicService.shared.stop() }
              releaseMonitor()
              return
          }
-@@ -5117,7 +5137,12 @@ final class NotchService: ObservableObject {
+@@ -5117,7 +5126,13 @@ final class NotchService: ObservableObject {
              && !showingAppPanel && !showingSections && !showingCommandBar)
              || ((!hiddenUntilHover || NotchSupport.hiddenShowsActivity())
                  && (NotchSupport.watchesMusicActivity() || NotchSupport.routes(.track))))
 -        if musicWanted { NotchMusicService.shared.start() } else { NotchMusicService.shared.stop() }
-+        // A take follows its song with the island closed too.
-+        if musicWanted || (modules.contains(.music) && NotchKaraokeService.shared.isSinging) {
++        // A take follows its song with the island closed too, and where
++        // every song is to be sung each one is watched for.
++        if musicWanted || (modules.contains(.music) && NotchKaraokeService.shared.followsPlayer) {
 +            NotchMusicService.shared.start()
 +        } else {
 +            NotchMusicService.shared.stop()
@@ -872,14 +832,15 @@ index a9853c4..e7b6d52 100644
          let needs = expanded && selected == .system && selectedMetric == nil && modules.contains(.system) && !showingAppPanel
              && !showingSections && !showingCommandBar
          var detailNeeds = expanded && !showingSections ? selectedMetric?.monitorNeeds ?? .none : .none
-@@ -5854,6 +5879,24 @@ extension NotchService {
+@@ -5854,6 +5869,25 @@ extension NotchService {
          window.order(.below, relativeTo: panel.windowNumber)
      }
  
 +    // MARK: Karaoke
 +
 +    /// The closed island's visible shape on screen, for the words that hang
-+    /// under it while a song is sung, or nil while it is open, out of sight,
++    /// under it while a song is sung and the points that come out of it
++    /// after, or nil while it is open, out of sight,
 +    /// showing a notice or holding a capture's controls.
 +    func closedIslandFrame() -> CGRect? {
 +        guard acceptsSystemFeedback, !hiddenUntilHover, !fullscreenCompact, !expanded, !peeking, notice == nil,
@@ -897,37 +858,6 @@ index a9853c4..e7b6d52 100644
      /// The bar closed itself, and the island closes with it.
      func dismissCommandBar() {
          guard showingCommandBar else { return }
-diff --git a/Sources/Vorssaint/Services/Notch/NotchSupport.swift b/Sources/Vorssaint/Services/Notch/NotchSupport.swift
-index bb2ee2d..e4402c5 100644
---- a/Sources/Vorssaint/Services/Notch/NotchSupport.swift
-+++ b/Sources/Vorssaint/Services/Notch/NotchSupport.swift
-@@ -2304,6 +2304,10 @@ struct NotchGeometry: Equatable {
-     /// The 28-point controls a page that wraps the camera hands the row,
-     /// as the player's lyrics and queue toggles while a song plays.
-     var pageTrailingControls = 0
-+    /// How many of them the page may come to hand it, song or no song. Each
-+    /// side of the camera is kept wide enough for that many, so none is ever
-+    /// laid out behind it and the island keeps its width when a song starts.
-+    var pageTrailingCapacity = 0
-     private var allowsActivityFooter = true
-     private var minimumCompactWidth: CGFloat = 0
-     /// Narrower wings than this are dropped rather than drawn cramped.
-@@ -2380,8 +2384,13 @@ struct NotchGeometry: Equatable {
-     var headerCameraGap: CGFloat {
-         isNotched && !requiresFullWidthHeader && contentWidth >= cameraWidth + pageBandSide * 2 ? cameraWidth : 0
-     }
--    /// What each side of the camera keeps for the page's row.
--    var pageBandSide: CGFloat { pageTop == .wrapsCamera ? NotchLayout.musicBandSide : 100 }
-+    /// What each side of the camera keeps for the page's row. The player's
-+    /// is made for its lyrics and queue toggles, and a third, karaoke's,
-+    /// takes a control's room more.
-+    var pageBandSide: CGFloat {
-+        guard pageTop == .wrapsCamera else { return 100 }
-+        return NotchLayout.musicBandSide + CGFloat(max(0, pageTrailingCapacity - 2)) * NotchBand.sectionsButtonRoom
-+    }
-     /// The sections button leads the row, unless the page lays out its
-     /// leading side itself, as the player does: the row then ends with it.
-     var rowShowsSectionsButton: Bool { sectionsButtonInRow && pageTop != .wrapsCamera }
 diff --git a/Sources/Vorssaint/UI/Notch/NotchLyricsView.swift b/Sources/Vorssaint/UI/Notch/NotchLyricsView.swift
 index 2df8e8c..9ab74e9 100644
 --- a/Sources/Vorssaint/UI/Notch/NotchLyricsView.swift
@@ -981,7 +911,7 @@ index 2df8e8c..9ab74e9 100644
                          }
                      }.padding(.vertical, 6)
 diff --git a/Sources/Vorssaint/UI/Notch/NotchMusicView.swift b/Sources/Vorssaint/UI/Notch/NotchMusicView.swift
-index f64e978..7c3abb1 100644
+index f64e978..711cc20 100644
 --- a/Sources/Vorssaint/UI/Notch/NotchMusicView.swift
 +++ b/Sources/Vorssaint/UI/Notch/NotchMusicView.swift
 @@ -5,17 +5,19 @@ import SwiftUI
@@ -1021,31 +951,33 @@ index f64e978..7c3abb1 100644
          case nil: return nil
          }
      }
-@@ -74,6 +78,7 @@ struct NotchMusicView: View {
+@@ -74,6 +78,9 @@ struct NotchMusicView: View {
                      switch openExtra {
                      case .lyrics: NotchLyricsView(playback: playback)
                      case .queue: NotchQueueView(playback: playback)
-+                    case .karaoke: NotchKaraokeView()
++                    // With the player away its button is too, and the page
++                    // closes itself.
++                    case .karaoke: NotchKaraokeView(close: split.showsPlayer ? nil : { extra = nil })
                      }
                  }
                  .frame(maxWidth: .infinity, alignment: .top)
-@@ -106,11 +111,14 @@ struct NotchMusicView: View {
+@@ -106,11 +113,14 @@ struct NotchMusicView: View {
          .onChange(of: features.revision) { syncExtras() }
          .onChange(of: lyricsEnabled) { syncExtras() }
          .onChange(of: queueEnabled) { syncExtras() }
 +        .onChange(of: karaokeEnabled) { syncExtras() }
-+        // A take holds the words while it runs and lets them go when it ends.
-+        .onChange(of: karaoke.isSinging) { syncExtras() }
++        // A take that is sung holds the words, and lets them go when it ends.
++        .onChange(of: karaoke.holdsWords) { syncExtras() }
          .onDisappear {
              guard !preview else { return }
              NotchService.shared.setMusicDetailsVisible(false)
              NotchService.shared.setPageLayer(.music, close: nil)
 -            NotchLyricsService.shared.hide()
-+            if !karaoke.isSinging { NotchLyricsService.shared.hide() }
++            if !karaoke.holdsWords { NotchLyricsService.shared.hide() }
              service.setQueueVisible(false)
              shuffle.stop()
          }
-@@ -119,9 +127,9 @@ struct NotchMusicView: View {
+@@ -119,9 +129,9 @@ struct NotchMusicView: View {
      private func syncExtras() {
          guard !preview else { return }
          NotchService.shared.setMusicDetailsVisible(openExtra != nil)
@@ -1053,29 +985,68 @@ index f64e978..7c3abb1 100644
 +        // Escape closes lyrics, the queue or karaoke before the island.
          NotchService.shared.setPageLayer(.music, close: openExtra == nil ? nil : { extra = nil })
 -        NotchLyricsService.shared.update(playback: service.playback, visible: extra == .lyrics)
-+        NotchLyricsService.shared.update(playback: service.playback, visible: extra == .lyrics || karaoke.isSinging)
++        NotchLyricsService.shared.update(playback: service.playback, visible: extra == .lyrics || karaoke.holdsWords)
          service.setQueueVisible(extra == .queue)
      }
  
-@@ -221,6 +229,9 @@ struct NotchMusicView: View {
-         if showsQueue {
-             extraButton(.queue, title: FeatureStrings.notchMusicExtras(l10n.language).queue, symbol: "list.bullet")
+@@ -234,13 +244,26 @@ struct NotchMusicView: View {
          }
-+        if showsKaraoke {
-+            extraButton(.karaoke, title: FeatureStrings.notchKaraoke(l10n.language).title, symbol: "music.mic")
-+        }
      }
  
-     /// The island's way to its sections where its row does not hold it.
-@@ -266,7 +277,7 @@ struct NotchMusicView: View {
-     /// of buttons, as a phone's island lays out its player.
-     private func player(_ playback: NotchPlayback) -> some View {
-         VStack(spacing: 0) {
--            head(corner: !band.besideCamera && (showsLyrics || showsQueue || band.pageSectionsButton)) {
-+            head(corner: !band.besideCamera && (showsLyrics || showsQueue || showsKaraoke || band.pageSectionsButton)) {
-                 Button { RadialNowPlayingApplication.open(playback.track) } label: {
-                     NotchArtwork(image: service.artwork, size: NotchLayout.musicArtworkSize, source: playback.track)
-                         .scaleEffect(playback.isPlaying || reduceMotion ? 1 : 0.94)
++    /// Karaoke's page, opened from beside the playback buttons, where a
++    /// singer's hand already is. Lit while a take is being sung.
++    private var karaokeButton: some View {
++        NotchMusicSideButton(symbol: "music.mic", title: FeatureStrings.notchKaraoke(l10n.language).title,
++                             active: extra == .karaoke || karaoke.holdsWords, tint: accent, narrow: narrowSides) {
++            extra = extra == .karaoke ? nil : .karaoke
++        }
++    }
++
++    /// Shuffle and karaoke share the place before the transport, each a
++    /// little narrower for it.
++    private var narrowSides: Bool { showsKaraoke && !preview && shuffle.isOffered }
++
+     /// The player's own shuffle switch. A player not yet allowed to be
+     /// controlled asks for that first, as the playback buttons do.
+     private var shuffleButton: some View {
+         let strings = FeatureStrings.notchMusicExtras(l10n.language)
+         let consent = shuffle.availability?.access == .consent
+         return NotchMusicSideButton(symbol: "shuffle", title: strings.shuffle, hint: consent ? strings.allowPlayback : nil,
+-                                    active: shuffle.enabled == true, tint: accent) { shuffle.toggle() }
++                                    active: shuffle.enabled == true, tint: accent, narrow: narrowSides) { shuffle.toggle() }
+             .disabled(shuffle.requestingAccess || !shuffle.allowed)
+     }
+ 
+@@ -304,7 +327,10 @@ struct NotchMusicView: View {
+             NotchMusicTimeline(playback: playback, service: service, tint: accent, timesBeside: true)
+                 .padding(.top, NotchLayout.musicHeadSpacing)
+             transportRow {
+-                if !preview && shuffle.isOffered { shuffleButton }
++                HStack(spacing: 0) {
++                    if !preview && shuffle.isOffered { shuffleButton }
++                    if showsKaraoke { karaokeButton }
++                }
+             } middle: { slot in
+                 NotchMusicTransport(playback: playback, slot: slot)
+             }
+@@ -393,6 +419,8 @@ private struct NotchMusicSideButton: View {
+     var hint: String?
+     let active: Bool
+     let tint: Color
++    /// Two of them share one place in the row.
++    var narrow = false
+     let action: () -> Void
+     @Environment(\.isEnabled) private var isEnabled
+     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+@@ -408,7 +436,7 @@ private struct NotchMusicSideButton: View {
+                 .frame(width: plate, height: plate)
+                 .background(.white.opacity(active ? 0.12 : 0), in: Circle())
+                 .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: active)
+-                .frame(width: height, height: height)
++                .frame(width: narrow ? plate + 2 : height, height: height)
+                 .contentShape(Circle())
+         }
+         .buttonStyle(NotchButtonStyle(cornerRadius: height / 2))
 diff --git a/Sources/Vorssaint/UI/Settings/FeatureHubSettings.swift b/Sources/Vorssaint/UI/Settings/FeatureHubSettings.swift
 index 477e8f3..5869437 100644
 --- a/Sources/Vorssaint/UI/Settings/FeatureHubSettings.swift
@@ -1147,33 +1118,39 @@ index 84a8e3f..b6b3c93 100644
          case .radialMenu: return [.radialMenu]
          case .commandBar: return [.commandBar]
 diff --git a/Sources/Vorssaint/UI/Settings/NotchSettings.swift b/Sources/Vorssaint/UI/Settings/NotchSettings.swift
-index 393eb69..2be66db 100644
+index 393eb69..58edcc3 100644
 --- a/Sources/Vorssaint/UI/Settings/NotchSettings.swift
 +++ b/Sources/Vorssaint/UI/Settings/NotchSettings.swift
-@@ -32,6 +32,7 @@ struct NotchSettings: View {
+@@ -32,6 +32,8 @@ struct NotchSettings: View {
      @AppStorage(DefaultsKey.notchBrowserCovers) private var browserCovers = false
      @AppStorage(DefaultsKey.notchQueueEnabled) private var queueEnabled = true
      @AppStorage(DefaultsKey.notchLiveEqualizer) private var liveEqualizer = false
 +    @AppStorage(DefaultsKey.notchKaraokeEnabled) private var karaokeEnabled = false
++    @AppStorage(DefaultsKey.notchKaraokeAuto) private var karaokeAuto = false
      @AppStorage(DefaultsKey.notchEnabled) private var enabled = false
      @AppStorage(DefaultsKey.notchMascotEnabled) private var mascotEnabled = false
      @AppStorage(DefaultsKey.notchMascotHidesWhenIdle) private var mascotHidesWhenIdle = true
-@@ -125,7 +126,7 @@ struct NotchSettings: View {
+@@ -125,7 +127,8 @@ struct NotchSettings: View {
          [String(enabled), String(calendarEnabled), String(calendarCountdown), String(calendarCountdownLead),
           String(calendarTimeLeft), String(calendarJoinButton),
           String(notificationsEnabled), String(dismissNativeNotifications), String(gesturesEnabled),
 -         String(lyricsEnabled), String(lyricsOnline), String(queueEnabled), String(liveEqualizer),
 +         String(lyricsEnabled), String(lyricsOnline), String(queueEnabled), String(liveEqualizer), String(karaokeEnabled),
++         String(karaokeAuto),
           String(showPlayingMusic), String(includeOtherPlayers), String(musicShowVolume), idle, hiddenControls, controlOrder, size,
           String(timerEnabled), String(timerSoundEnabled), String(hideTimerCountdown),
           String(cameraEnabled), String(accessoriesEnabled), String(outlineEnabled), String(hideMenuBarGap),
-@@ -474,6 +475,9 @@ struct NotchSettings: View {
+@@ -474,6 +477,13 @@ struct NotchSettings: View {
              SettingsFeatureSwitchRow(symbol: "waveform", title: music.liveEqualizer,
                                       caption: NotchAudioLevelSupport.isSupported ? music.liveEqualizerHint : music.liveEqualizerUnavailable,
                                       isOn: $liveEqualizer, feature: .notchLiveEqualizer, enabled: NotchAudioLevelSupport.isSupported)
 +            let karaoke = FeatureStrings.notchKaraoke(l10n.language)
 +            SettingsFeatureSwitchRow(symbol: "music.mic", title: karaoke.enable, caption: karaoke.hint,
 +                                     isOn: $karaokeEnabled, feature: .notchKaraoke)
++            if karaokeEnabled, AppFeature.notchKaraoke.isAvailable {
++                switchRow("sparkles", karaoke.auto, caption: karaoke.autoHint, isOn: $karaokeAuto)
++                    .padding(.leading, settingsRowTextInset)
++            }
          case .notifications:
              let notifications = FeatureStrings.notchNotifications(l10n.language)
              switchRow("bell.slash", notifications.hideSystemBanner, caption: notifications.hideSystemBannerHint,
@@ -1247,7 +1224,7 @@ index 9bef095..9aaa79f 100644
                  NotchTests.run(suite)
                  NotchCompactTests.run(suite)
 diff --git a/Tests/NotchMusicVisibilityTests.swift b/Tests/NotchMusicVisibilityTests.swift
-index acf0d83..cf3a5a3 100644
+index acf0d83..d149ff8 100644
 --- a/Tests/NotchMusicVisibilityTests.swift
 +++ b/Tests/NotchMusicVisibilityTests.swift
 @@ -17,6 +17,10 @@ enum NotchMusicVisibilityTests {
@@ -1256,7 +1233,7 @@ index acf0d83..cf3a5a3 100644
      }
 +    final class NotchKaraokeService {
 +        static let shared = NotchKaraokeService()
-+        var isSinging = false
++        var followsPlayer = false
 +    }
      enum PowerSampler { static var hasInternalBattery = true }
      struct MonitorNeeds {
@@ -1265,10 +1242,10 @@ index acf0d83..cf3a5a3 100644
              service.showsCopies = false
              service.syncVisibleConsumers()
              suite.expect(!reader.running, "without copies fullscreen stops the reader again")
-+            NotchKaraokeService.shared.isSinging = true
++            NotchKaraokeService.shared.followsPlayer = true
 +            service.syncVisibleConsumers()
 +            suite.expect(reader.running, "a take keeps following its song behind a video that fills the screen")
-+            NotchKaraokeService.shared.isSinging = false
++            NotchKaraokeService.shared.followsPlayer = false
 +            service.syncVisibleConsumers()
 +            suite.expect(!reader.running, "the end of the take lets the fullscreen reader go")
              service.expanded = true
@@ -1278,40 +1255,21 @@ index acf0d83..cf3a5a3 100644
              defaults.set(false, forKey: DefaultsKey.notchTrackChange)
              service.syncVisibleConsumers()
              suite.expect(!reader.running, "turning new song notices off stops that reader again")
-+            NotchKaraokeService.shared.isSinging = true
++            NotchKaraokeService.shared.followsPlayer = true
 +            service.syncVisibleConsumers()
 +            suite.expect(reader.running && service.compactActivity == nil,
 +                         "a take keeps its song read with nothing shown at rest")
-+            NotchKaraokeService.shared.isSinging = false
++            NotchKaraokeService.shared.followsPlayer = false
 +            service.syncVisibleConsumers()
 +            suite.expect(!reader.running, "the end of the take stops that reader again")
              for automatic in [false, true] {
                  defaults.set(automatic, forKey: DefaultsKey.notchShowPlayingMusic)
                  for module in [NotchModule.music, .controls] {
-diff --git a/Tests/NotchTests.swift b/Tests/NotchTests.swift
-index 87f1572..69bdc21 100644
---- a/Tests/NotchTests.swift
-+++ b/Tests/NotchTests.swift
-@@ -590,6 +590,14 @@ enum NotchTests {
-                                 && (!row.trailingSectionsButton || row.side >= need)
-                                 && (size == .custom || camera > 210 || !row.besideCamera || row.trailingSectionsButton)
-                         }
-+                        // A third toggle, karaoke's, widens each side by a control's
-+                        // room, or leaves the camera's row, and is never behind it.
-+                        var third = leading
-+                        third.pageTrailingControls = 3
-+                        third.pageTrailingCapacity = 3
-+                        let widened = NotchBand(geometry: third, contentWidth: third.contentWidth)
-+                        playerRow = playerRow && (!widened.besideCamera || widened.side >= button * 2 + 28)
-+                            && third.expandedWidth >= leading.expandedWidth
-                     } else if band.besideCamera, band.sectionsButton, floating.pageContentWidth != nil {
-                         // Each side past the button keeps what a page's row keeps
-                         // beside a camera, unless the chosen width stops the island.
 diff --git a/build.sh b/build.sh
-index 84020e6..337356c 100755
+index 84020e6..deba405 100755
 --- a/build.sh
 +++ b/build.sh
-@@ -300,6 +300,11 @@ if (( TEST )); then
+@@ -300,6 +300,12 @@ if (( TEST )); then
          Sources/Vorssaint/Core/NotchClipboardSizeStrings.swift
          Sources/Vorssaint/Services/Notch/NotchLyricsSupport.swift
          Sources/Vorssaint/Services/Notch/NotchQueueSupport.swift
@@ -1319,12 +1277,13 @@ index 84020e6..337356c 100755
 +        Sources/Vorssaint/Services/Notch/NotchKaraokeSignal.swift
 +        Sources/Vorssaint/Services/Notch/NotchKaraokeScoring.swift
 +        Sources/Vorssaint/Services/Notch/NotchKaraokeSupport.swift
++        Sources/Vorssaint/Services/Notch/NotchKaraokeGame.swift
 +        Sources/Vorssaint/Services/Notch/NotchKaraokeWords.swift
          Sources/Vorssaint/Services/Notch/NotchPreferredPlayer.swift
          Sources/Vorssaint/Core/NotchFilesStrings.swift
          Sources/Vorssaint/Core/NotchWatchStrings.swift
 diff --git a/docs/PERMISSIONS.md b/docs/PERMISSIONS.md
-index bf6d347..85e907c 100644
+index bf6d347..365faf0 100644
 --- a/docs/PERMISSIONS.md
 +++ b/docs/PERMISSIONS.md
 @@ -8,8 +8,8 @@ You can review or change every grant in System Settings, under Privacy and Secur
@@ -1334,7 +1293,7 @@ index bf6d347..85e907c 100644
 -| System Audio Recording | Yes | Volume mixer, optional live equalizer and system audio capture for recordings |
 -| Microphone | Yes | Your voice in a screen recording, only when you turn it on |
 +| System Audio Recording | Yes | Volume mixer, optional live equalizer, optional karaoke and system audio capture for recordings |
-+| Microphone | Yes | Your voice in a screen recording, only when you turn it on, and in a karaoke take, only while it runs |
++| Microphone | Yes | Your voice in a screen recording, only when you turn it on, and in a karaoke take, only while it runs, or whenever music plays if you chose to score every song |
  | Camera | Yes | The camera preview mirror, floating or inside the notch |
  | Calendars | Yes | Upcoming appointments in the notch |
  | Bluetooth | Yes | Accessory battery levels in Monitor, optional accessory alerts in the notch and Bluetooth on sleep |
@@ -1355,7 +1314,7 @@ index bf6d347..85e907c 100644
  **Why it comes up.** macOS asks before an app can record your microphone.
  
 -**What uses it.** The screen recorder, only when you turn on microphone audio. Your voice is kept on a separate track so you can adjust or remove it in the editor.
-+**What uses it.** The screen recorder, only when you turn on microphone audio. Your voice is kept on a separate track so you can adjust or remove it in the editor. Optional karaoke in Dynamic Island also uses it, from Start until the song ends, to hear the pitch you sing; that sound is never recorded.
++**What uses it.** The screen recorder, only when you turn on microphone audio. Your voice is kept on a separate track so you can adjust or remove it in the editor. Optional karaoke in Dynamic Island also uses it, from Start until the song ends, or whenever a song plays if you turned on scoring every song, to hear the pitch you sing; that sound is never recorded.
  
 -**If you say no.** Screen recording still works without your microphone. System audio remains a separate choice.
 +**If you say no.** Screen recording still works without your microphone. System audio remains a separate choice. Karaoke cannot score a take.
@@ -1363,14 +1322,14 @@ index bf6d347..85e907c 100644
  **Optional.** Yes. Microphone audio stays in the recording on your Mac unless you explicitly create a temporary link for the finished video.
  
 diff --git a/docs/PRIVACY.md b/docs/PRIVACY.md
-index 90c47e3..724ef5a 100644
+index 90c47e3..f643686 100644
 --- a/docs/PRIVACY.md
 +++ b/docs/PRIVACY.md
 @@ -39,6 +39,8 @@ Imported lyrics and timing adjustments are kept for only the current song in mem
  
  The live equalizer is off until you turn it on. When on, it reads the audio output of the current player through a Core Audio process tap on this Mac, limited to the audio processes that player is responsible for, which is how a browser playing through a helper process is heard, and keeps only a fraction of a second of samples in memory to compute seven levels for the island's bars. It does not record, store or send audio. macOS asks for system audio recording permission the first time; if it is declined, the tap only delivers silence, so the bars return to their usual synthetic motion and the tap is released. It is also released when playback stops, when the player moves its sound to another process, and when the option is turned off or the feature is uninstalled from the features hub, where the permission it uses is listed; a change of output device rebuilds it in place.
  
-+Karaoke is off until you turn it on, and listens only from the moment you press Start until the song ends, you press Finish, or the song has stayed paused for a minute. A take also ends early when the Mac locks or sleeps, the microphone goes away or is muted, or after about twenty minutes of singing. While a take runs, the microphone is turned into a pitch several times a second and the current player's output is read through the same kind of Core Audio process tap as the live equalizer, to learn which notes the song is playing. The song is only read, never altered, and no vocals are removed from it. Neither sound is recorded, stored or sent: a take is a list of pitches and levels in memory, discarded once it has been scored on this Mac. macOS asks for the microphone the first time, and for system audio recording; if the second is declined, the take is still scored, against the musical scale rather than the song, and says so. If the microphone macOS would choose belongs to a wireless headset, the Mac's own or a USB one is used where there is one, so the headset keeps playing music at full quality. A take keeps the Mac and its display awake.
++Karaoke is off until you turn it on, and listens only from the moment you press Start until the song ends, you press Finish, or the song has stayed paused for a minute. A take also ends early when the Mac locks or sleeps, the microphone goes away or is muted, or after about twenty minutes of singing. While a take runs, the microphone is turned into a pitch several times a second and the current player's output is read through the same kind of Core Audio process tap as the live equalizer, to learn which notes the song is playing. The song is only read, never altered, and no vocals are removed from it. Neither sound is recorded, stored or sent: a take is a list of pitches and levels in memory, discarded once it has been scored on this Mac. macOS asks for the microphone the first time, and for system audio recording; if the second is declined, the take is still scored, against the musical scale rather than the song, and says so. If the microphone macOS would choose belongs to a wireless headset, the Mac's own or a USB one is used where there is one, so the headset keeps playing music at full quality. A take keeps the Mac and its display awake. A second switch, also off until you turn it on, scores every song: a take then starts by itself whenever a song between one and twelve minutes long plays, so the microphone is open and the player's output is read for as long as music plays, and macOS shows its microphone indicator throughout. Such a take shows nothing, looks up no lyrics and does not keep the Mac awake until singing is heard, ends without a score when nobody sang, and never asks for the microphone by itself. Points are counted on this Mac as a take is sung. The best take is the one thing kept between launches: its points and score, the song's title and artist, the date, and a small copy of the song's cover, in a `Karaoke` folder inside the app's Application Support folder that only your account can read. It stays there until a better take replaces it or you delete the folder.
 +
  On new setups, AI Agents stays off until you enable it. Updates preserve your existing setting. While it is on, it reads the session logs Claude Code and Codex already keep in your home folder, under `~/.claude/projects` (or `~/.config/claude/projects`), or the Claude Code profile folder you select, and `~/.codex`, where they are, as they grow, the event log GitHub Copilot keeps for each session under `~/.copilot/session-state`, the OpenCode database at `~/.local/share/opencode/opencode.db` and its write-ahead log, opened read-only whether or not OpenCode is running and from thirteen weeks back at most, and Cursor agent transcripts under `~/.cursor/projects/*/agent-transcripts/`. Only token counts, model names, times, session identifiers, recorded costs and the name of the folder each agent worked in are taken from them; prompts, replies, tool output and files are never decoded into anything that is kept. Cursor transcripts supply turn activity and project names. When a reply includes a message ID, a timestamp and token counts in `message.usage`, those fields contribute to local usage history along with the reported model, when available. The app does not request Cursor plan credits. From OpenCode's database the query itself takes out only those values, with each message's role, how it ended and whether it failed, and of the parts that hold its message content only each part's type and state are checked, inside the query, so that content never reaches the app. The plan name and displayed account come from the profile Claude Code caches in `~/.claude.json`, or `.claude.json` inside the selected profile folder. It is parsed in memory; only the plan fields, account and organization identifiers, email address and usage timestamp are retained. Account identifiers and email addresses are not saved in the usage archive. While a Claude Code task shows as working, the section also looks at the small records Claude Code keeps in `sessions/` beside the selected profile’s projects for each running session, and reads only the process and the session each one belongs to, to tell when that session has ended. The section also asks macOS whether the Mac is online, which sends nothing, so a Claude Code task that cannot reach its server stops showing as working once the Mac has been offline for about 20 seconds. A task waiting on a shell command keeps showing, so the identifier Claude Code gives each shell command still running is held in memory until its result appears, and is never saved. Claude's plan limits come from Claude Code when it can check them, as the network list below describes, and otherwise from the history the Claude app keeps in `~/Library/Application Support/Claude/plan-usage-history.json`, of which only the time, the account each reading belongs to and the percentage used of each window are kept. Vorssaint itself never uses a sign-in, keychain item or token. With Claude turned on and the default profile selected, the section's settings also read that history to show when the Claude app last saved its limits, even before the section is turned on, and keep only that time. An agent turned off in the section's settings is not read at all. Those values are held in memory and kept while the display sleeps or the Mac is locked. So that a launch reads only what the agents wrote since, they are also saved to a file in the app's cache folder that only your account can read, with the path of each log, how far it was read and a checksum that tells when it changed. Those paths include your home folder and, for Claude Code, the full path of the folder each session worked in, since Claude Code names its log folders after it. Nothing from OpenCode's database goes into that file. What it gives stays in memory only, and the database is read again at each launch. Time Machine leaves the cache folder out of backups. An app update or a damaged file sets the saved file aside and the logs are read from their start again. Turning the section off drops what is in memory and deletes that file. Costs are computed on your Mac from a public price list that ships with the app and can be kept current, as described below. For an OpenCode model that list does not price, the cost OpenCode recorded is shown.
  
@@ -1380,7 +1339,7 @@ index 90c47e3..724ef5a 100644
  Feedback is delivered to private support channels visible to the service owner. After delivery, the text and any technical details you selected remain there until the service owner deletes them. The temporary delivery copy is then deleted; if delivery never succeeds, that copy is permanently deleted after 7 days. No contact information is sent, so feedback cannot receive a direct reply.
  
 -8. **Online lyrics, only after you enable the separate lookup option.** While the lyrics view is open, a lookup sends the current song's title, artist, album and duration over HTTPS to `lrclib.net`. If normal matching fails, artist names and album titles may also be sent to `musicbrainz.org` to verify alternate artist names. This lets a native name, transliteration or historical credit match the same artist (for example, 林宥嘉 and Yoga Lin) without embedding artist-specific mappings. When artist aliases are insufficient, the song title may also be checked against recording credits and duration there; lyrics and audio are not sent to MusicBrainz. Audio, artwork, local paths, accounts and listening history are not included. These providers receive ordinary request data, including your public IP address, under their own policies. Requests use an ephemeral session without stored cookies, reject redirects and stop when you hide the view or disable lookup. Lyrics are kept only in memory for the current song. A bounded, temporary metadata cache avoids repeating artist verification; it is cleared when lyrics stop. Local lyric import works without these connections.
-+8. **Online lyrics, only after you enable the separate lookup option.** While the lyrics view is open, or a karaoke take is running, a lookup sends the current song's title, artist, album and duration over HTTPS to `lrclib.net`. If normal matching fails, artist names and album titles may also be sent to `musicbrainz.org` to verify alternate artist names. This lets a native name, transliteration or historical credit match the same artist (for example, 林宥嘉 and Yoga Lin) without embedding artist-specific mappings. When artist aliases are insufficient, the song title may also be checked against recording credits and duration there; lyrics and audio are not sent to MusicBrainz. With karaoke on, a music video for which nothing was found is searched for at `lrclib.net` in one or two more requests, by its song's title and artist alone, read from the video's name without notes such as "Official Video"; another recording's lyrics may then be shown for it, to be lined up by clicking a line as it starts. Audio, artwork, local paths, accounts and listening history are not included. These providers receive ordinary request data, including your public IP address, under their own policies. Requests use an ephemeral session without stored cookies, reject redirects and stop when you hide the view or disable lookup. Lyrics are kept only in memory for the current song. A bounded, temporary metadata cache avoids repeating artist verification; it is cleared when lyrics stop. Local lyric import works without these connections.
++8. **Online lyrics, only after you enable the separate lookup option.** While the lyrics view is open, or a karaoke take is being sung (one that started by itself, only once singing is heard), a lookup sends the current song's title, artist, album and duration over HTTPS to `lrclib.net`. If normal matching fails, artist names and album titles may also be sent to `musicbrainz.org` to verify alternate artist names. This lets a native name, transliteration or historical credit match the same artist (for example, 林宥嘉 and Yoga Lin) without embedding artist-specific mappings. When artist aliases are insufficient, the song title may also be checked against recording credits and duration there; lyrics and audio are not sent to MusicBrainz. With karaoke on, a music video for which nothing was found is searched for at `lrclib.net` in one or two more requests, by its song's title and artist alone, read from the video's name without notes such as "Official Video"; another recording's lyrics may then be shown for it, to be lined up by clicking a line as it starts. Audio, artwork, local paths, accounts and listening history are not included. These providers receive ordinary request data, including your public IP address, under their own policies. Requests use an ephemeral session without stored cookies, reject redirects and stop when you hide the view or disable lookup. Lyrics are kept only in memory for the current song. A bounded, temporary metadata cache avoids repeating artist verification; it is cleared when lyrics stop. Local lyric import works without these connections.
  
  9. **The AI price list, only while the AI Agents section is on.** So a model launched after a release still gets an API value, Vorssaint downloads this project's public price list from `raw.githubusercontent.com` at most once a day, and again a few hours after a failed attempt. The request carries only a standard user agent with the app name and its version; no usage, account, identifier or file goes along with it. The list is checked before it is used and kept in the app's own folder; when a download fails, the newer of that saved list and the copy inside the app stays in use. You can turn this off with Keep prices up to date in the section's settings. Requests use an ephemeral session without cookies, and redirects to other addresses are rejected.
  
