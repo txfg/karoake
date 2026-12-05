@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import AVFoundation
 import Combine
 
 /// The voice's level while a take runs. Apart from the service, so that a
@@ -20,12 +21,13 @@ final class NotchKaraokeService: ObservableObject {
     static let shared = NotchKaraokeService()
 
     enum Phase: Equatable { case idle, starting, singing, finished }
+    /// Why the last press of Start began nothing.
+    enum Trouble: Equatable { case microphone, muted, position }
 
     @Published private(set) var phase: Phase = .idle
     /// The last take's score, kept until the next take or the feature goes.
     @Published private(set) var result: NotchKaraokeResult?
-    /// The microphone was allowed and still would not open.
-    @Published private(set) var microphoneFailed = false
+    @Published private(set) var trouble: Trouble?
     let meter = NotchKaraokeMeter()
 
     /// A take is running or about to. The words stay loaded and the player
@@ -38,7 +40,15 @@ final class NotchKaraokeService: ObservableObject {
     private var playbackWatch: AnyCancellable?
     private var reader: NotchAudioLevelReader?
     private var readerID: UUID?
-    private var readAttempts = 0
+    private var readerStarted = 0.0
+    private var readFailures = 0
+    private var readRetry: DispatchWorkItem?
+    private var pauseEnd: DispatchWorkItem?
+    /// Keeps the Mac and its display awake for a take: nobody touches a key
+    /// while they sing, and the words are read off the screen.
+    private var awake: NSObjectProtocol?
+    private var microphoneLost = false
+    private var meterWatched = false
     /// Names the take in hand, so one that was let go answers nobody.
     private var take = 0
 
@@ -47,42 +57,59 @@ final class NotchKaraokeService: ObservableObject {
     func syncWithPreferences() {
         guard !NotchKaraokeSupport.isEnabled() else { return }
         cancel()
+        if phase != .idle { phase = .idle }
         if result != nil { result = nil }
-        if microphoneFailed { microphoneFailed = false }
+        if trouble != nil { trouble = nil }
     }
 
-    /// Lets a take go without a score, and a score go from under the island.
-    func cancel() {
+    /// Lets a running take go without a score, and a score go from under the
+    /// island. The score itself stays on its page. The island is told its
+    /// song's player is free again, unless it is the island that asks.
+    func cancel(telling: Bool = true) {
         take += 1
         let wasSinging = isSinging
         if wasSinging {
             recorder?.stop()
             release()
+            phase = .idle
         }
         NotchKaraokeStage.shared.hide()
-        if phase != .idle { phase = .idle }
-        if wasSinging { NotchService.shared.karaokeChanged() }
+        if wasSinging, telling { NotchService.shared.karaokeChanged() }
+    }
+
+    /// The island is leaving, with its display or by a setting. The song may
+    /// well go on without it, so a running take is scored on what it heard.
+    func islandLeft() {
+        if phase == .starting { cancel(telling: false) } else { finish() }
+        NotchKaraokeStage.shared.hide()
     }
 
     /// Starts a take of the song that is playing. macOS is asked for the
     /// microphone the first time, and a refusal is left for the page to show.
     func start() {
         guard canStart, let playback = NotchMusicService.shared.playback else { return }
-        switch Permissions.shared.microphone {
-        case .granted:
+        // Without a position there is no telling which line is being sung,
+        // and a microphone muted from here would hear nobody.
+        guard playback.hasPosition else { refuse(.position); return }
+        guard !MicMuteService.shared.isMuted else { refuse(.muted); return }
+        // Asked of macOS each time: the answer can change in System Settings
+        // without this app ever coming to the front.
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized:
             begin(playback)
-        case .denied:
-            break
-        case .undetermined, .unknown:
+        case .notDetermined:
             Permissions.shared.requestMicrophone { [weak self] granted in
-                guard granted, let self, self.canStart, let playback = NotchMusicService.shared.playback else { return }
-                self.begin(playback)
+                if granted { self?.start() }
             }
+        default:
+            refuse(nil)
+            Permissions.shared.refresh()
         }
     }
 
     /// Ends the take and scores what was sung of it.
     func finish() {
+        if phase == .starting { cancel(); return }
         guard phase == .singing, let recorder else { return }
         let current = take
         let title = song?.title ?? ""
@@ -92,6 +119,7 @@ final class NotchKaraokeService: ObservableObject {
         release()
         recorder.finish(lines: lines) { [weak self] report in
             guard let self, self.take == current, self.phase == .singing else { return }
+            guard NotchKaraokeSupport.isEnabled() else { self.phase = .idle; return }
             self.result = NotchKaraokeResult(title: title, report: report)
             self.phase = .finished
             NotchKaraokeStage.shared.show(for: NotchKaraokeSupport.scoreStay)
@@ -99,8 +127,21 @@ final class NotchKaraokeService: ObservableObject {
         }
     }
 
+    /// Whether a meter is on screen to be moved.
+    func watchMeter(_ watched: Bool) {
+        meterWatched = watched
+        recorder?.meter(watched)
+        if !watched { meter.level = 0; meter.voiced = false }
+    }
+
     private var canStart: Bool {
         NotchKaraokeSupport.isEnabled() && (phase == .idle || phase == .finished)
+    }
+
+    /// Leaves the page on its way in, saying why, where there is a why to say.
+    private func refuse(_ trouble: Trouble?) {
+        if phase != .idle { phase = .idle }
+        if self.trouble != trouble { self.trouble = trouble }
     }
 
     private func begin(_ playback: NotchPlayback) {
@@ -108,39 +149,51 @@ final class NotchKaraokeService: ObservableObject {
         let current = take
         let recorder = NotchKaraokeRecorder(clock: NotchKaraokeSupport.clock(for: playback))
         recorder.onLevel = { [weak self] level, voiced in
-            guard let self, self.take == current else { return }
+            guard let self, self.take == current, self.meterWatched else { return }
             self.meter.level = level
             if self.meter.voiced != voiced { self.meter.voiced = voiced }
         }
-        recorder.onUnavailable = { [weak self] in
-            // A microphone that leaves mid-song ends the take with what it heard.
+        recorder.onEnded = { [weak self] in
+            // A microphone that leaves mid-song, or a take as long as one may
+            // be, ends with what was heard. One that leaves before the take
+            // began never starts it.
             guard let self, self.take == current else { return }
-            self.finish()
+            if self.phase == .starting { self.microphoneLost = true } else { self.finish() }
         }
+        recorder.meter(meterWatched)
         self.recorder = recorder
         song = NotchKaraokeSupport.song(of: playback)
         clock = NotchKaraokeSupport.clock(for: playback)
-        readAttempts = 0
+        readFailures = 0
+        microphoneLost = false
         result = nil
-        microphoneFailed = false
+        trouble = nil
         phase = .starting
+        awake = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled, .idleDisplaySleepDisabled],
+                                                      reason: "Singing along")
         NotchService.shared.karaokeChanged()
         // The words load for the take even with the lyrics page shut.
         NotchLyricsService.shared.update(playback: playback, visible: true)
         recorder.start { [weak self] started in
             guard let self, self.take == current, self.phase == .starting else { return }
-            guard started else {
+            let playback = NotchMusicService.shared.playback
+            guard started, !self.microphoneLost, let playback else {
                 self.cancel()
-                self.microphoneFailed = true
+                // A song that left meanwhile is no fault of the microphone's.
+                if playback != nil { self.trouble = .microphone }
                 return
             }
+            // The player may have moved on while the microphone opened. The
+            // take is of the song that plays now, and so are its words.
+            self.song = NotchKaraokeSupport.song(of: playback)
+            NotchLyricsService.shared.update(playback: playback, visible: true)
             self.phase = .singing
             NotchKaraokeStage.shared.show()
             // Each later reading as the player gives it, and the one that
             // came while the microphone opened.
             self.playbackWatch = NotchMusicService.shared.$playback.dropFirst()
                 .sink { [weak self] in self?.playbackChanged($0) }
-            self.playbackChanged(NotchMusicService.shared.playback)
+            self.playbackChanged(playback)
         }
     }
 
@@ -151,6 +204,12 @@ final class NotchKaraokeService: ObservableObject {
         reader?.stop()
         reader = nil
         readerID = nil
+        readRetry?.cancel()
+        readRetry = nil
+        pauseEnd?.cancel()
+        pauseEnd = nil
+        if let awake { ProcessInfo.processInfo.endActivity(awake) }
+        awake = nil
         recorder = nil
         song = nil
         meter.level = 0
@@ -168,9 +227,26 @@ final class NotchKaraokeService: ObservableObject {
             finish()
             return
         }
+        // A name that came late is the one the score is shown under.
+        if song.title.isEmpty { self.song = NotchKaraokeSupport.song(of: playback) }
         clock = NotchKaraokeSupport.clock(for: playback)
         recorder.follow(clock)
-        readSong(of: playback)
+        watchPause()
+        readSong()
+    }
+
+    /// A song left paused ends its take in the end, and one that plays on
+    /// calls that off.
+    private func watchPause() {
+        guard !clock.playing else {
+            pauseEnd?.cancel()
+            pauseEnd = nil
+            return
+        }
+        guard pauseEnd == nil else { return }
+        let work = DispatchWorkItem { [weak self] in self?.finish() }
+        pauseEnd = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + NotchKaraokeSupport.pauseLimit, execute: work)
     }
 
     // MARK: - The song's own sound
@@ -178,19 +254,19 @@ final class NotchKaraokeService: ObservableObject {
     /// Reads the player's output for the notes to sing against. Without it,
     /// on an older macOS or with system audio recording refused, the take is
     /// still scored, against the scale. A refusal is only ever heard as
-    /// silence, so a few tries are all a take makes.
-    private func readSong(of playback: NotchPlayback) {
-        guard reader == nil, readAttempts < NotchKaraokeSupport.readAttempts,
-              NotchAudioLevelSupport.isSupported, playback.isPlaying,
-              let pid = playback.track.appPID, pid > 0, let recorder else { return }
-        readAttempts += 1
+    /// silence, so a few failures in a row are all a take puts up with.
+    private func readSong() {
+        guard reader == nil, readRetry == nil, readFailures < NotchKaraokeSupport.readAttempts,
+              NotchAudioLevelSupport.isSupported, clock.playing,
+              let pid = song?.player, pid > 0, let recorder else { return }
         let id = UUID()
         readerID = id
-        let ended: (Bool) -> () -> Void = { silent in
-            return { [weak self] in DispatchQueue.main.async { self?.readingEnded(id, silent: silent) } }
+        readerStarted = ProcessInfo.processInfo.systemUptime
+        let ended: (NotchKaraokeSupport.ReadEnd) -> () -> Void = { end in
+            return { [weak self] in DispatchQueue.main.async { self?.readingEnded(id, end) } }
         }
-        let created = NotchAudioLevelReader(pid: pid, onLevels: { _ in }, onSilence: ended(true),
-                                            onUnavailable: ended(false), onProcessesLeft: ended(false),
+        let created = NotchAudioLevelReader(pid: pid, onLevels: { _ in }, onSilence: ended(.silent),
+                                            onUnavailable: ended(.unavailable), onProcessesLeft: ended(.moved),
                                             onSound: { [weak recorder] samples, rate in
             recorder?.hearSong(samples, sampleRate: rate)
         })
@@ -198,12 +274,20 @@ final class NotchKaraokeService: ObservableObject {
         created.start()
     }
 
-    private func readingEnded(_ id: UUID, silent: Bool) {
+    private func readingEnded(_ id: UUID, _ end: NotchKaraokeSupport.ReadEnd) {
         guard readerID == id else { return }
         reader = nil
         readerID = nil
-        // A paused song is silent whoever listens, so that try does not count.
-        if silent, !clock.playing { readAttempts -= 1 }
-        if phase == .singing, let playback = NotchMusicService.shared.playback { readSong(of: playback) }
+        readFailures = NotchKaraokeSupport.failures(
+            readFailures, after: end, lasted: ProcessInfo.processInfo.systemUptime - readerStarted, playing: clock.playing)
+        guard phase == .singing, recorder != nil else { return }
+        // A moment for the player's sound to settle where it now is. Letting
+        // the take go calls this off.
+        let work = DispatchWorkItem { [weak self] in
+            self?.readRetry = nil
+            self?.readSong()
+        }
+        readRetry = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + NotchKaraokeSupport.readRetry, execute: work)
     }
 }

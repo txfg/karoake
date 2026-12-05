@@ -88,7 +88,8 @@ enum NotchKaraokeTests {
         suite.expect(song == NotchKaraokeSupport.Song(title: "Song", player: 42), "a take belongs to a song and its player")
         suite.expect(NotchKaraokeSupport.isOver(nil, song: song, position: 50)
                      && NotchKaraokeSupport.isOver(playback("Next"), song: song, position: 50)
-                     && NotchKaraokeSupport.isOver(playback(player: 7), song: song, position: 50),
+                     && NotchKaraokeSupport.isOver(playback(player: 7), song: song, position: 50)
+                     && NotchKaraokeSupport.isOver(playback("Son of a Gun"), song: song, position: 50),
                      "a take ends when nothing plays, another song starts or another player takes over")
         suite.expect(!NotchKaraokeSupport.isOver(playback(playing: false, elapsed: 50), song: song, position: 50)
                      && !NotchKaraokeSupport.isOver(playback(elapsed: 120), song: song, position: 50)
@@ -96,6 +97,14 @@ enum NotchKaraokeTests {
                      && !NotchKaraokeSupport.isOver(playback(elapsed: 51, duration: 214), song: song, position: 50)
                      && !NotchKaraokeSupport.isOver(playback(elapsed: 199), song: song, position: 198),
                      "a pause, a seek, a corrected length and the song's last seconds leave a take running")
+        suite.expect(!NotchKaraokeSupport.isOver(playback(""), song: song, position: 50)
+                     && !NotchKaraokeSupport.isOver(playback("Song - Site"), song: song, position: 50),
+                     "a name yet to be said again, or said with its site's after it, is still the same song")
+        let failures = NotchKaraokeSupport.failures
+        suite.expect(failures(1, .unavailable, 0.2, true) == 2 && failures(1, .silent, 8, true) == 2
+                     && failures(1, .silent, 8, false) == 1 && failures(3, .moved, 2, true) == 3
+                     && failures(3, .unavailable, 95, true) == 1,
+                     "only readings of the song that fail in a row count against a take")
         suite.expect(NotchKaraokeSupport.isOver(playback(playing: false, elapsed: 199.5), song: song, position: 199)
                      && NotchKaraokeSupport.isOver(playback(elapsed: 0.5), song: song, position: 199)
                      && !NotchKaraokeSupport.isOver(playback(elapsed: 0.5, duration: 0), song: song, position: 199)
@@ -198,7 +207,7 @@ enum NotchKaraokeTests {
         for language in AppLanguage.allCases {
             let text = FeatureStrings.notchKaraoke(language)
             let strings = Mirror(reflecting: text).children.compactMap { $0.value as? String }
-            suite.expect(strings.count == 33 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
+            suite.expect(strings.count == 37 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
                          "karaoke has complete user-facing strings in \(language.rawValue)")
             if language != .enUS {
                 suite.expect(text.description != english.description && text.hint != english.hint

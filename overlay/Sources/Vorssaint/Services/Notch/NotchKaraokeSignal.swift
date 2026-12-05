@@ -510,6 +510,8 @@ final class NotchKaraokeListener {
     private var songRate = 0.0
     private var songSamples: [Float] = []
     private(set) var take = NotchKaraokeTake()
+    /// The take is as long as one may be.
+    var isFull: Bool { take.frames.count >= Self.frameLimit }
 
     init(microphoneRate: Double) {
         self.microphoneRate = microphoneRate

@@ -41,6 +41,11 @@ final class KaraokeSupportTests: XCTestCase {
         XCTAssertTrue(NotchKaraokeSupport.isOver(nil, song: song, position: 50), "nothing plays any more")
         XCTAssertTrue(NotchKaraokeSupport.isOver(playback("Next"), song: song, position: 50), "another song")
         XCTAssertTrue(NotchKaraokeSupport.isOver(playback(player: 7), song: song, position: 50), "another player")
+        XCTAssertFalse(NotchKaraokeSupport.isOver(playback(""), song: song, position: 50), "a name yet to be said again")
+        XCTAssertFalse(NotchKaraokeSupport.isOver(playback("Song - Site"), song: song, position: 50),
+                       "a browser adding its site's name")
+        XCTAssertTrue(NotchKaraokeSupport.isOver(playback("Son of a Gun"), song: song, position: 50),
+                      "a name that only starts alike")
         XCTAssertFalse(NotchKaraokeSupport.isOver(playback(playing: false, elapsed: 50), song: song, position: 50), "a pause")
         XCTAssertFalse(NotchKaraokeSupport.isOver(playback(elapsed: 120), song: song, position: 50), "a seek forward")
         XCTAssertFalse(NotchKaraokeSupport.isOver(playback(elapsed: 1), song: song, position: 50), "a seek to the start")
@@ -54,6 +59,17 @@ final class KaraokeSupportTests: XCTestCase {
                        "a stream without a length never ends by the clock")
         XCTAssertFalse(NotchKaraokeSupport.isOver(playback(elapsed: 0.5), song: song, position: nil),
                        "a take that never heard a position")
+    }
+
+    func testOnlyReadingsThatFailInARowAreCounted() {
+        let failures = NotchKaraokeSupport.failures
+        XCTAssertEqual(failures(1, .unavailable, 0.2, true), 2, "a reading that would not start")
+        XCTAssertEqual(failures(1, .silent, 8, true), 2, "silence while the song played is a refusal")
+        XCTAssertEqual(failures(1, .silent, 8, false), 1, "a paused song is silent whoever listens")
+        XCTAssertEqual(failures(3, .moved, 2, true), 3, "a browser moving its sound failed nothing")
+        XCTAssertEqual(failures(3, .unavailable, 95, true), 1, "one that heard the song starts the count over")
+        XCTAssertEqual(failures(3, .moved, 95, true), 0)
+        XCTAssertLessThan(NotchKaraokeSupport.readSettled, NotchKaraokeSupport.pauseLimit)
     }
 
     func testTheClockFollowsThePlayerOnTheSystemsUptime() throws {

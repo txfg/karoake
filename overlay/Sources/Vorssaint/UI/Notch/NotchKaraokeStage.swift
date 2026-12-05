@@ -24,6 +24,12 @@ final class NotchKaraokeStage {
 
     private init() {}
 
+    /// The window as captures know it, which treat it as part of the island.
+    var windowID: CGWindowID? {
+        guard let panel, panel.isVisible, panel.windowNumber > 0 else { return nil }
+        return CGWindowID(panel.windowNumber)
+    }
+
     /// Shows until hidden, for a take that is running.
     func show() {
         leave?.cancel()
@@ -50,7 +56,7 @@ final class NotchKaraokeStage {
         settle?.cancel()
         settle = nil
         islandWatch = nil
-        panel?.orderOut(nil)
+        if panel?.isVisible == true { panel?.orderOut(nil) }
         // The window goes with its words. A take a week away makes another.
         panel = nil
     }
@@ -73,14 +79,17 @@ final class NotchKaraokeStage {
     private func place() {
         guard islandWatch != nil else { return }
         guard let island = NotchService.shared.closedIslandFrame() else {
-            panel?.orderOut(nil)
+            if panel?.isVisible == true { panel?.orderOut(nil) }
             return
         }
         let panel = panel ?? makePanel()
         self.panel = panel
-        let frame = CGRect(x: (island.midX - Self.size.width / 2).rounded(),
+        // No wider than the display the island is on.
+        let screen = NSScreen.screens.first { $0.frame.intersects(island) }?.frame
+        let width = min(Self.size.width, screen?.width ?? Self.size.width)
+        let frame = CGRect(x: (island.midX - width / 2).rounded(),
                            y: (island.minY - Self.gap - Self.size.height).rounded(),
-                           width: Self.size.width, height: Self.size.height)
+                           width: width, height: Self.size.height)
         let sharing: NSWindow.SharingType = NotchSupport.showsInCaptures() ? .readOnly : .none
         if panel.sharingType != sharing { panel.sharingType = sharing }
         let moved = panel.frame != frame
@@ -118,9 +127,13 @@ private struct NotchKaraokeStageView: View {
         Group {
             if karaoke.phase == .finished, let result = karaoke.result {
                 let text = FeatureStrings.notchKaraoke(l10n.language)
-                NotchKaraokeCaption(first: result.report.score.map { "\(text.score) \($0)" } ?? text.feedbackTooShort,
-                                    second: result.report.score == nil ? nil
-                                        : NotchKaraokeFeedback.bullets(for: result.report, strings: text, limit: 1).first)
+                // Without a score the one remark is why there is none.
+                let remark = NotchKaraokeFeedback.bullets(for: result.report, strings: text, limit: 1).first
+                if let score = result.report.score {
+                    NotchKaraokeCaption(first: "\(text.score) \(score)", second: remark)
+                } else {
+                    NotchKaraokeCaption(first: remark ?? text.feedbackTooShort)
+                }
             } else if karaoke.isSinging {
                 NotchKaraokeVerses()
             }

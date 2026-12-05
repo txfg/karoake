@@ -11,8 +11,9 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
     /// The voice's level from 0 to 1 and whether it is holding a note, a few
     /// times a second, on the main queue.
     var onLevel: ((Double, Bool) -> Void)?
-    /// The microphone stopped by itself, said on the main queue.
-    var onUnavailable: (() -> Void)?
+    /// The microphone stopped by itself, or the take is as long as one may
+    /// be. Said on the main queue.
+    var onEnded: (() -> Void)?
 
     private let queue = DispatchQueue(label: "com.vorssaint.notch-karaoke", qos: .userInitiated)
     private let session = AVCaptureSession()
@@ -21,7 +22,12 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
     private var observers: [NSObjectProtocol] = []
     private var samples: [Float] = []
     private var voice: [Float] = []
+    private var energies: [Float] = []
+    /// Which of the microphone's channels the voice is on.
+    private var channel = 0
+    private var metered = false
     private var meteredAt = 0.0
+    private var full = false
     private var stopped = false
 
     init(clock: NotchKaraokeClock) {
@@ -39,7 +45,7 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
             if !stopped, configure() {
                 for name in [AVCaptureSession.runtimeErrorNotification, AVCaptureSession.wasInterruptedNotification] {
                     observers.append(NotificationCenter.default.addObserver(
-                        forName: name, object: session, queue: .main) { [weak self] _ in self?.onUnavailable?() })
+                        forName: name, object: session, queue: .main) { [weak self] _ in self?.onEnded?() })
                 }
                 session.startRunning()
                 running = session.isRunning
@@ -65,6 +71,11 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
         }
     }
 
+    /// Whether anything is watching the voice's level.
+    func meter(_ watched: Bool) {
+        queue.async { self.metered = watched }
+    }
+
     /// Stops listening and lets the take go.
     func stop() {
         queue.async { [self] in close() }
@@ -73,9 +84,11 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
     /// Stops listening and says, on the main queue, how the take went.
     func finish(lines: [NotchKaraokeLine], completion: @escaping (NotchKaraokeReport) -> Void) {
         queue.async { [self] in
-            close()
+            // The score first: a microphone can take its time closing.
+            stopped = true
             let report = NotchKaraokeScoring.report(take: listener.take, lines: lines)
             DispatchQueue.main.async { completion(report) }
+            close()
         }
     }
 
@@ -109,20 +122,25 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
 
     /// The microphone macOS would pick, unless that is a wireless headset's.
     /// Asking a headset for its microphone drops what it plays to the sound
-    /// of a phone call, which would spoil the very song being sung, so a
-    /// wired or built-in microphone is taken in its place where there is one.
+    /// of a phone call, which would spoil the very song being sung, so the
+    /// Mac's own microphone is taken in its place, or else one on a cable.
+    /// Nothing else is: not a phone lending its microphone, and not a device
+    /// that is only software.
     private static func microphone() -> AVCaptureDevice? {
-        guard let chosen = AVCaptureDevice.default(for: .audio), isWireless(chosen) else {
-            return AVCaptureDevice.default(for: .audio)
+        guard let chosen = AVCaptureDevice.default(for: .audio) else { return nil }
+        guard [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE].contains(transport(of: chosen)) else {
+            return chosen
         }
-        let others = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone], mediaType: .audio,
+        let others = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio,
                                                       position: .unspecified).devices
-        return others.first { !isWireless($0) } ?? chosen
+        for wanted in [kAudioDeviceTransportTypeBuiltIn, kAudioDeviceTransportTypeUSB] {
+            if let device = others.first(where: { transport(of: $0) == wanted }) { return device }
+        }
+        return chosen
     }
 
-    private static func isWireless(_ device: AVCaptureDevice) -> Bool {
-        let transport = UInt32(bitPattern: device.transportType)
-        return transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
+    private static func transport(of device: AVCaptureDevice) -> UInt32 {
+        UInt32(bitPattern: device.transportType)
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
@@ -136,7 +154,7 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
               let block = CMSampleBufferGetDataBuffer(sampleBuffer) else { return }
         let frames = CMSampleBufferGetNumSamples(sampleBuffer)
         // Channels kept apart come one whole channel after another, and the
-        // first is voice enough. Interleaved ones are averaged.
+        // first is voice enough.
         let apart = description.mFormatFlags & kAudioFormatFlagIsNonInterleaved != 0
         let channels = apart ? 1 : max(1, Int(description.mChannelsPerFrame))
         let count = frames * channels
@@ -149,17 +167,37 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
             return CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: bytes, destination: base) == kCMBlockBufferNoErr
         }
         guard copied else { return }
-        let scale = 1 / Float(channels)
-        for frame in 0..<frames {
-            var sum: Float = 0
-            for channel in 0..<channels { sum += samples[frame * channels + channel] }
-            voice[frame] = sum * scale
+        // Of several channels the voice is on the one with the most in it:
+        // an interface's other inputs are silent, and averaging them in would
+        // only quieten the singer. It stays with the one it has until another
+        // is plainly louder, so that two alike never trade places mid-note.
+        if channels > 1 {
+            if energies.count != channels { energies = [Float](repeating: 0, count: channels) }
+            for index in 0..<channels { energies[index] = 0 }
+            for frame in 0..<frames {
+                for index in 0..<channels {
+                    let sample = samples[frame * channels + index]
+                    energies[index] += sample * sample
+                }
+            }
+            if channel >= channels { channel = 0 }
+            if let loudest = energies.indices.max(by: { energies[$0] < energies[$1] }),
+               energies[loudest] > 2 * energies[channel] {
+                channel = loudest
+            }
+        } else {
+            channel = 0
         }
+        for frame in 0..<frames { voice[frame] = samples[frame * channels + channel] }
         let heard = voice.withUnsafeBufferPointer {
             listener.hearVoice(UnsafeBufferPointer(rebasing: $0[..<frames]), sampleRate: description.mSampleRate,
                                at: time, position: clock.position(at:))
         }
-        guard let heard, time - meteredAt >= 0.1 else { return }
+        if listener.isFull, !full {
+            full = true
+            DispatchQueue.main.async { [weak self] in self?.onEnded?() }
+        }
+        guard metered, let heard, time - meteredAt >= 0.1 else { return }
         meteredAt = time
         let level = min(1, max(0, Double(heard.level + 60) / 50))
         let voiced = heard.note > 0 && Double(heard.clarity) >= NotchKaraokeSignal.voicedClarity

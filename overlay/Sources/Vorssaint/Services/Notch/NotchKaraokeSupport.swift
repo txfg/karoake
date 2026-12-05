@@ -17,6 +17,14 @@ enum NotchKaraokeSupport {
     /// its sound between processes, and macOS answers a first request for
     /// system audio with a prompt that may take a while to be read.
     static let readAttempts = 4
+    /// How long a failed reading waits before the next is tried.
+    static let readRetry = 1.0
+    /// A reading that lasted this long heard its song: longer than one is
+    /// left to wait for a first sound.
+    static let readSettled = 10.0
+    /// How long a take waits on a paused song before it ends by itself, so
+    /// the microphone is never held for a song nobody is singing.
+    static let pauseLimit = 60.0
 
     static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
         NotchSupport.isEnabled(in: defaults) && AppFeature.notchKaraoke.isAvailable(in: defaults)
@@ -28,6 +36,15 @@ enum NotchKaraokeSupport {
     struct Song: Equatable {
         let title: String
         let player: Int32?
+
+        /// Whether `other` is this song as its player names it now. A browser
+        /// says a song's name late, and then with or without its site's name
+        /// after it, so a name yet to come and one that only grew or shrank
+        /// are still the same song.
+        func isSame(as other: Song) -> Bool {
+            guard player == other.player else { return false }
+            return title.isEmpty || other.title.isEmpty || title.hasPrefix(other.title) || other.title.hasPrefix(title)
+        }
     }
 
     static func song(of playback: NotchPlayback) -> Song {
@@ -40,11 +57,27 @@ enum NotchKaraokeSupport {
     /// this one started over. A pause, a seek and a late correction of the
     /// song's album or length all leave the take running.
     static func isOver(_ next: NotchPlayback?, song: Song, position: Double?) -> Bool {
-        guard let next, Self.song(of: next) == song else { return true }
+        guard let next, song.isSame(as: Self.song(of: next)) else { return true }
         guard next.duration > 0 else { return false }
         if !next.isPlaying, next.elapsed >= next.duration - 2 { return true }
         if let position, position >= next.duration - 3, next.elapsed < 3 { return true }
         return false
+    }
+
+    /// How a reading of the song's sound came to its end.
+    enum ReadEnd { case silent, unavailable, moved }
+
+    /// How many readings in a row have failed, `failed` of them before one
+    /// that lasted `lasted` seconds ended. A browser moving its sound to
+    /// another process failed nothing, and a paused song is silent whoever
+    /// listens.
+    static func failures(_ failed: Int, after end: ReadEnd, lasted: Double, playing: Bool) -> Int {
+        let failed = lasted >= readSettled ? 0 : failed
+        switch end {
+        case .moved: return failed
+        case .silent: return playing ? failed + 1 : failed
+        case .unavailable: return failed + 1
+        }
     }
 
     /// The player's reading as a clock on the system's uptime, which the

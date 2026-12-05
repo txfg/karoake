@@ -1,3 +1,16 @@
+diff --git a/README.md b/README.md
+index c6ff5f7..d73c25e 100644
+--- a/README.md
++++ b/README.md
+@@ -133,7 +133,7 @@ Reorder or hide panel sections, choose a compact layout, and export settings to
+ 
+ ### Everyday tools
+ 
+-- **Dynamic Island.** Keep music, notifications, calendars, timers, downloads and everyday controls around the camera cutout, or a simulated one on other Macs. Customize sections and shortcuts, with optional lyrics, a live equalizer, camera preview and file tools.
++- **Dynamic Island.** Keep music, notifications, calendars, timers, downloads and everyday controls around the camera cutout, or a simulated one on other Macs. Customize sections and shortcuts, with optional lyrics, a live equalizer, karaoke with a score, camera preview and file tools.
+ - **AI agents.** Follow Claude, Codex, OpenCode, GitHub Copilot and Cursor in the Dynamic Island: plan limits and when they reset where available, tokens, API value, models, projects and live work, with a notice when a long task finishes. Codex's banked resets can be used from there too, and each extra Codex account (`CODEX_HOME`) can have a limits card of its own. Copilot uses local CLI/app session logs; its token totals update when shutdown metrics arrive, and aggregate API-value estimates use base rates. Cursor follows local agent transcripts under `~/.cursor/projects/*/agent-transcripts/` for live work and finish notices. Replies that include token counts, a message ID and a timestamp also contribute to usage history. Cursor plan credits are not read from the network.
+ - **Command Bar.** Search apps, windows, files, clipboard history, snippets and app menu commands from one field. Calculate, convert units, find emoji or run saved scripts.
+ - **Quick panel.** Open a floating palette of favorite tools with ⌃⌘V.
 diff --git a/Resources/Info.plist b/Resources/Info.plist
 index 5c473b3..33c7b3d 100644
 --- a/Resources/Info.plist
@@ -439,6 +452,19 @@ index 8208dbc..b2925c9 100644
          // It reads only while something is being watched, and stops on its own.
          case .notchWatch: return .idle
          // A blink every few seconds and a visit every few minutes, both
+diff --git a/Sources/Vorssaint/Core/Permissions.swift b/Sources/Vorssaint/Core/Permissions.swift
+index a477dbb..46c0a8c 100644
+--- a/Sources/Vorssaint/Core/Permissions.swift
++++ b/Sources/Vorssaint/Core/Permissions.swift
+@@ -39,7 +39,7 @@ final class Permissions: ObservableObject {
+                                             now: ProcessInfo.processInfo.systemUptime)
+     }
+     /// Optional microphone access, used only while a recording that asked for
+-    /// it is active.
++    /// it is active, or a song is being sung along to.
+     @Published private(set) var microphone: MicrophonePermissionState = .unknown
+ 
+     enum NotificationPermissionState {
 diff --git a/Sources/Vorssaint/Core/ReleaseChangeAliases.swift b/Sources/Vorssaint/Core/ReleaseChangeAliases.swift
 index 2c99014..2ba9bfa 100644
 --- a/Sources/Vorssaint/Core/ReleaseChangeAliases.swift
@@ -452,7 +478,7 @@ index 2c99014..2ba9bfa 100644
              "downloads folder", "downloads page", "completed download", "completed downloads"]
          case .notchAgents: return ["ai agents", "ai agent", "claude code", "claude code timer", "codex", "ai usage",
 diff --git a/Sources/Vorssaint/Services/Notch/NotchAudioLevelService.swift b/Sources/Vorssaint/Services/Notch/NotchAudioLevelService.swift
-index 7d920fb..87cb576 100644
+index 7d920fb..d82e7f6 100644
 --- a/Sources/Vorssaint/Services/Notch/NotchAudioLevelService.swift
 +++ b/Sources/Vorssaint/Services/Notch/NotchAudioLevelService.swift
 @@ -212,7 +212,10 @@ private enum NotchAudioLevelListeners {
@@ -480,16 +506,19 @@ index 7d920fb..87cb576 100644
      private var startedAt: TimeInterval = 0
      private var tapID = AudioObjectID(0)
      private var tapUID = ""
-@@ -231,6 +238,8 @@ private final class NotchAudioLevelReader {
+@@ -231,6 +238,11 @@ private final class NotchAudioLevelReader {
      private var analyzer: NotchAudioAnalyzer?
      private var smoother = NotchAudioLevelSupport.Smoother()
      private var samples: [Float] = []
 +    private var sound: [Float] = []
++    /// How much of the sound is kept for whoever asked for it: room for the
++    /// stretch a take reads, at any rate an output runs at.
++    private static let soundCapacity = 131_072
 +    private var soundDue = false
      private var hostDeviceUID: String?
      private var sampleRate: Double = 0
      private var tapped: [AudioObjectID] = []
-@@ -248,12 +257,16 @@ private final class NotchAudioLevelReader {
+@@ -248,12 +260,16 @@ private final class NotchAudioLevelReader {
  
      init(pid: pid_t, onLevels: @escaping ([Double]) -> Void,
           onSilence: @escaping () -> Void, onUnavailable: @escaping () -> Void,
@@ -503,27 +532,35 @@ index 7d920fb..87cb576 100644
          self.onProcessesLeft = onProcessesLeft
 +        self.onSound = onSound
 +        // A note takes a longer stretch of sound to tell than a level does.
-+        ring = NotchAudioRing(capacity: onSound == nil ? 8192 : 65_536)
++        ring = NotchAudioRing(capacity: onSound == nil ? 8192 : Self.soundCapacity)
      }
  
      deinit {
-@@ -372,6 +385,9 @@ private final class NotchAudioLevelReader {
+@@ -372,6 +388,11 @@ private final class NotchAudioLevelReader {
          self.hostDeviceUID = hostUID
          self.sampleRate = sampleRate
          samples = [Float](repeating: 0, count: analyzer.size)
 +        if onSound != nil {
-+            sound = [Float](repeating: 0, count: NotchKaraokeListener.songSamplesWanted(sampleRate: sampleRate))
++            // Never more than is kept, or nothing would ever be handed on.
++            let wanted = NotchKaraokeListener.songSamplesWanted(sampleRate: sampleRate)
++            sound = [Float](repeating: 0, count: min(wanted, Self.soundCapacity))
 +        }
          watchSampleRate(of: aggregateID)
          return true
      }
-@@ -562,6 +578,21 @@ private final class NotchAudioLevelReader {
-         let magnitudes = analyzer.magnitudes(of: samples)
-         let raw = NotchAudioLevelSupport.bandLevels(magnitudes: magnitudes, bands: analyzer.bands)
+@@ -552,6 +573,8 @@ private final class NotchAudioLevelReader {
+             }
+             return
+         }
++        // Whoever asked for the sound draws no bars with it.
++        guard onSound == nil else { hearSound(); return }
+         guard ring.latest(into: &samples) else { return }
+         if levelCompensation > 1 {
+             var gain = levelCompensation
+@@ -564,6 +587,20 @@ private final class NotchAudioLevelReader {
          onLevels(smoother.next(raw))
-+        hearSound()
-+    }
-+
+     }
+ 
 +    /// Hands the sound on at half the levels' pace, turned up as they are.
 +    private func hearSound() {
 +        guard let onSound else { return }
@@ -536,11 +573,33 @@ index 7d920fb..87cb576 100644
 +            }
 +        }
 +        sound.withUnsafeBufferPointer { onSound($0, sampleRate) }
-     }
- 
++    }
++
      // MARK: - Core Audio
+ 
+     private static func destroy(aggregateID: AudioObjectID, ioProc: AudioDeviceIOProcID?, tapID: AudioObjectID) {
+@@ -694,10 +731,15 @@ private final class NotchAudioRing {
+         defer { lock.unlock() }
+         let count = output.count
+         guard count > 0, count <= capacity, filled >= count else { return false }
+-        var index = (head - count + capacity) % capacity
+-        for position in 0..<count {
+-            output[position] = samples[index]
+-            index = (index + 1) % capacity
++        // Up to the end of the ring, then on from its start.
++        let start = (head - count + capacity) % capacity
++        let first = min(count, capacity - start)
++        samples.withUnsafeBufferPointer { kept in
++            output.withUnsafeMutableBufferPointer { wanted in
++                guard let from = kept.baseAddress, let to = wanted.baseAddress else { return }
++                to.update(from: from + start, count: first)
++                (to + first).update(from: from, count: count - first)
++            }
+         }
+         return true
+     }
 diff --git a/Sources/Vorssaint/Services/Notch/NotchService.swift b/Sources/Vorssaint/Services/Notch/NotchService.swift
-index a9853c4..e715f08 100644
+index a9853c4..1ecddbb 100644
 --- a/Sources/Vorssaint/Services/Notch/NotchService.swift
 +++ b/Sources/Vorssaint/Services/Notch/NotchService.swift
 @@ -925,6 +925,7 @@ final class NotchService: ObservableObject {
@@ -569,7 +628,22 @@ index a9853c4..e715f08 100644
          return count
      }
  
-@@ -1286,6 +1288,7 @@ final class NotchService: ObservableObject {
+@@ -1239,10 +1241,13 @@ final class NotchService: ObservableObject {
+     /// The island's window and its copies on other displays, as shown.
+     private var islandWindowIDs: Set<CGWindowID> {
+         let panels: [NotchPanel?] = [panel] + mirrors.values.map { $0.host.panel }
+-        return Set(panels.compactMap { panel -> CGWindowID? in
++        let islands = Set(panels.compactMap { panel -> CGWindowID? in
+             guard let panel, panel.isVisible, panel.windowNumber > 0 else { return nil }
+             return CGWindowID(panel.windowNumber)
+         })
++        // The words a take hangs under the island are part of it.
++        guard let stage = NotchKaraokeStage.shared.windowID else { return islands }
++        return islands.union([stage])
+     }
+ 
+     /// Every island window, whatever the "show in captures" preference says.
+@@ -1286,6 +1291,7 @@ final class NotchService: ObservableObject {
          NotchCalendarService.shared.syncWithPreferences()
          NotchNotificationService.shared.syncWithPreferences()
          NotchAudioLevelService.shared.syncWithPreferences()
@@ -577,15 +651,15 @@ index a9853c4..e715f08 100644
          AgentUsageService.shared.syncWithPreferences()
          followsPointer = displayPreference == .pointer || displayPreference == .all
          showsOnAllDisplays = displayPreference == .all
-@@ -1437,6 +1440,7 @@ final class NotchService: ObservableObject {
+@@ -1437,6 +1443,7 @@ final class NotchService: ObservableObject {
          awaitsTrackNotice = false
          subscriptions.removeAll()
          stopPower()
-+        NotchKaraokeService.shared.cancel()
++        NotchKaraokeService.shared.islandLeft()
          NotchMusicService.shared.stop()
          NotchAudioLevelService.shared.stop()
          CameraPreviewService.shared.hideEmbedded()
-@@ -5103,9 +5107,11 @@ final class NotchService: ObservableObject {
+@@ -5103,9 +5110,11 @@ final class NotchService: ObservableObject {
          guard running, !suspended else { releaseMonitor(); return }
          if fullscreenCompact {
              CameraPreviewService.shared.hideEmbedded()
@@ -599,7 +673,7 @@ index a9853c4..e715f08 100644
              releaseMonitor()
              return
          }
-@@ -5117,7 +5123,12 @@ final class NotchService: ObservableObject {
+@@ -5117,7 +5126,12 @@ final class NotchService: ObservableObject {
              && !showingAppPanel && !showingSections && !showingCommandBar)
              || ((!hiddenUntilHover || NotchSupport.hiddenShowsActivity())
                  && (NotchSupport.watchesMusicActivity() || NotchSupport.routes(.track))))
@@ -613,7 +687,7 @@ index a9853c4..e715f08 100644
          let needs = expanded && selected == .system && selectedMetric == nil && modules.contains(.system) && !showingAppPanel
              && !showingSections && !showingCommandBar
          var detailNeeds = expanded && !showingSections ? selectedMetric?.monitorNeeds ?? .none : .none
-@@ -5854,6 +5865,24 @@ extension NotchService {
+@@ -5854,6 +5868,24 @@ extension NotchService {
          window.order(.below, relativeTo: panel.windowNumber)
      }
  
@@ -639,7 +713,7 @@ index a9853c4..e715f08 100644
      func dismissCommandBar() {
          guard showingCommandBar else { return }
 diff --git a/Sources/Vorssaint/UI/Notch/NotchMusicView.swift b/Sources/Vorssaint/UI/Notch/NotchMusicView.swift
-index f64e978..e690935 100644
+index f64e978..7c3abb1 100644
 --- a/Sources/Vorssaint/UI/Notch/NotchMusicView.swift
 +++ b/Sources/Vorssaint/UI/Notch/NotchMusicView.swift
 @@ -5,17 +5,19 @@ import SwiftUI
@@ -703,9 +777,12 @@ index f64e978..e690935 100644
              service.setQueueVisible(false)
              shuffle.stop()
          }
-@@ -121,7 +129,7 @@ struct NotchMusicView: View {
+@@ -119,9 +127,9 @@ struct NotchMusicView: View {
+     private func syncExtras() {
+         guard !preview else { return }
          NotchService.shared.setMusicDetailsVisible(openExtra != nil)
-         // Escape closes lyrics or the queue before the island.
+-        // Escape closes lyrics or the queue before the island.
++        // Escape closes lyrics, the queue or karaoke before the island.
          NotchService.shared.setPageLayer(.music, close: openExtra == nil ? nil : { extra = nil })
 -        NotchLyricsService.shared.update(playback: service.playback, visible: extra == .lyrics)
 +        NotchLyricsService.shared.update(playback: service.playback, visible: extra == .lyrics || karaoke.isSinging)
@@ -722,8 +799,17 @@ index f64e978..e690935 100644
      }
  
      /// The island's way to its sections where its row does not hold it.
+@@ -266,7 +277,7 @@ struct NotchMusicView: View {
+     /// of buttons, as a phone's island lays out its player.
+     private func player(_ playback: NotchPlayback) -> some View {
+         VStack(spacing: 0) {
+-            head(corner: !band.besideCamera && (showsLyrics || showsQueue || band.pageSectionsButton)) {
++            head(corner: !band.besideCamera && (showsLyrics || showsQueue || showsKaraoke || band.pageSectionsButton)) {
+                 Button { RadialNowPlayingApplication.open(playback.track) } label: {
+                     NotchArtwork(image: service.artwork, size: NotchLayout.musicArtworkSize, source: playback.track)
+                         .scaleEffect(playback.isPlaying || reduceMotion ? 1 : 0.94)
 diff --git a/Sources/Vorssaint/UI/Settings/FeatureHubSettings.swift b/Sources/Vorssaint/UI/Settings/FeatureHubSettings.swift
-index 477e8f3..ba0f370 100644
+index 477e8f3..5869437 100644
 --- a/Sources/Vorssaint/UI/Settings/FeatureHubSettings.swift
 +++ b/Sources/Vorssaint/UI/Settings/FeatureHubSettings.swift
 @@ -1209,6 +1209,7 @@ extension AppFeature {
@@ -742,6 +828,34 @@ index 477e8f3..ba0f370 100644
          case .notchDownloads: return FeatureStrings.notchFiles(L10n.shared.language).downloadsDescription
          case .notchCalendar: return FeatureStrings.notchCalendar(L10n.shared.language).description
          case .notchAgents: return FeatureStrings.notchAgents(L10n.shared.language).hubDescription
+@@ -1350,6 +1352,13 @@ extension AppPermission {
+         }
+     }
+ 
++    /// Karaoke asks for what the recorder and the mixer already do, and says
++    /// what for beside their reasons while it is on offer.
++    private static func withKaraoke(_ reason: String, _ own: KeyPath<NotchKaraokeStrings, String>) -> String {
++        guard AppFeature.notchKaraoke.isAvailable else { return reason }
++        return reason + " " + FeatureStrings.notchKaraoke(L10n.shared.language)[keyPath: own]
++    }
++
+     func explainer(_ hub: FeatureHubStrings) -> String {
+         switch self {
+         case .accessibility: return hub.explainAccessibility
+@@ -1359,9 +1368,11 @@ extension AppPermission {
+         case .notifications: return hub.explainNotifications
+         case .automationFinder: return hub.explainAutomationFinder
+         case .automationPlayback: return FeatureStrings.notchMusicExtras(L10n.shared.language).automationExplanation
+-        case .audioCapture: return hub.explainAudioCapture
++        case .audioCapture:
++            return Self.withKaraoke(hub.explainAudioCapture, \.audioPermission)
+         case .microphone:
+-            return FeatureStrings.recorder(L10n.shared.language).microphonePermissionExplain
++            return Self.withKaraoke(FeatureStrings.recorder(L10n.shared.language).microphonePermissionExplain,
++                                    \.microphonePermission)
+         case .calendar: return FeatureStrings.notchCalendar(L10n.shared.language).permission
+         case .camera: return FeatureStrings.cameraPreview(L10n.shared.language).permExplain
+         case .appManagement: return hub.explainAppManagement
 diff --git a/Sources/Vorssaint/UI/Settings/FeatureVisibilitySupport.swift b/Sources/Vorssaint/UI/Settings/FeatureVisibilitySupport.swift
 index 84a8e3f..b6b3c93 100644
 --- a/Sources/Vorssaint/UI/Settings/FeatureVisibilitySupport.swift
@@ -765,7 +879,7 @@ index 84a8e3f..b6b3c93 100644
          case .radialMenu: return [.radialMenu]
          case .commandBar: return [.commandBar]
 diff --git a/Sources/Vorssaint/UI/Settings/NotchSettings.swift b/Sources/Vorssaint/UI/Settings/NotchSettings.swift
-index 393eb69..113924e 100644
+index 393eb69..2be66db 100644
 --- a/Sources/Vorssaint/UI/Settings/NotchSettings.swift
 +++ b/Sources/Vorssaint/UI/Settings/NotchSettings.swift
 @@ -32,6 +32,7 @@ struct NotchSettings: View {
@@ -776,12 +890,21 @@ index 393eb69..113924e 100644
      @AppStorage(DefaultsKey.notchEnabled) private var enabled = false
      @AppStorage(DefaultsKey.notchMascotEnabled) private var mascotEnabled = false
      @AppStorage(DefaultsKey.notchMascotHidesWhenIdle) private var mascotHidesWhenIdle = true
+@@ -125,7 +126,7 @@ struct NotchSettings: View {
+         [String(enabled), String(calendarEnabled), String(calendarCountdown), String(calendarCountdownLead),
+          String(calendarTimeLeft), String(calendarJoinButton),
+          String(notificationsEnabled), String(dismissNativeNotifications), String(gesturesEnabled),
+-         String(lyricsEnabled), String(lyricsOnline), String(queueEnabled), String(liveEqualizer),
++         String(lyricsEnabled), String(lyricsOnline), String(queueEnabled), String(liveEqualizer), String(karaokeEnabled),
+          String(showPlayingMusic), String(includeOtherPlayers), String(musicShowVolume), idle, hiddenControls, controlOrder, size,
+          String(timerEnabled), String(timerSoundEnabled), String(hideTimerCountdown),
+          String(cameraEnabled), String(accessoriesEnabled), String(outlineEnabled), String(hideMenuBarGap),
 @@ -474,6 +475,9 @@ struct NotchSettings: View {
              SettingsFeatureSwitchRow(symbol: "waveform", title: music.liveEqualizer,
                                       caption: NotchAudioLevelSupport.isSupported ? music.liveEqualizerHint : music.liveEqualizerUnavailable,
                                       isOn: $liveEqualizer, feature: .notchLiveEqualizer, enabled: NotchAudioLevelSupport.isSupported)
 +            let karaoke = FeatureStrings.notchKaraoke(l10n.language)
-+            SettingsFeatureSwitchRow(symbol: "music.mic", title: karaoke.title, caption: karaoke.hint,
++            SettingsFeatureSwitchRow(symbol: "music.mic", title: karaoke.enable, caption: karaoke.hint,
 +                                     isOn: $karaokeEnabled, feature: .notchKaraoke)
          case .notifications:
              let notifications = FeatureStrings.notchNotifications(l10n.language)
@@ -912,3 +1035,77 @@ index 84020e6..6572eee 100755
          Sources/Vorssaint/Services/Notch/NotchPreferredPlayer.swift
          Sources/Vorssaint/Core/NotchFilesStrings.swift
          Sources/Vorssaint/Core/NotchWatchStrings.swift
+diff --git a/docs/PERMISSIONS.md b/docs/PERMISSIONS.md
+index bf6d347..85e907c 100644
+--- a/docs/PERMISSIONS.md
++++ b/docs/PERMISSIONS.md
+@@ -8,8 +8,8 @@ You can review or change every grant in System Settings, under Privacy and Secur
+ |---|---|---|
+ | Accessibility | Yes | Scroll direction, Window Layout, the app and window switcher, Dock Preview, Dock click to minimize, middle click, paste as plain text, Finder cut and paste, quit on close, radial menu key actions, optional notch notification mirroring and keyboard feedback |
+ | Screen Recording | Yes | Window previews, screenshots, copy text from screen, magnified color picking and screen recordings |
+-| System Audio Recording | Yes | Volume mixer, optional live equalizer and system audio capture for recordings |
+-| Microphone | Yes | Your voice in a screen recording, only when you turn it on |
++| System Audio Recording | Yes | Volume mixer, optional live equalizer, optional karaoke and system audio capture for recordings |
++| Microphone | Yes | Your voice in a screen recording, only when you turn it on, and in a karaoke take, only while it runs |
+ | Camera | Yes | The camera preview mirror, floating or inside the notch |
+ | Calendars | Yes | Upcoming appointments in the notch |
+ | Bluetooth | Yes | Accessory battery levels in Monitor, optional accessory alerts in the notch and Bluetooth on sleep |
+@@ -60,9 +60,9 @@ The color picker also uses this permission for Vorssaint's magnifier and keyboar
+ 
+ **Why it comes up.** macOS gates app audio taps behind the System Audio Recording permission.
+ 
+-**What uses it.** The Volume Mixer, the optional live equalizer in Dynamic Island, and the screen recorder's system audio tap.
++**What uses it.** The Volume Mixer, the optional live equalizer and optional karaoke in Dynamic Island, and the screen recorder's system audio tap.
+ 
+-**If you say no.** Apps keep using normal system audio. The mixer cannot adjust or route individual apps, and the island uses animated music bars. The recorder can fall back to the screen capture stream's audio when available.
++**If you say no.** Apps keep using normal system audio. The mixer cannot adjust or route individual apps, the island uses animated music bars, and karaoke scores pitch against the musical scale rather than the song. The recorder can fall back to the screen capture stream's audio when available.
+ 
+ **Optional.** Yes. The mixer and equalizer process audio in memory without saving or uploading it; apps you route to AirPlay are streamed from memory to the speaker you pick on your local network, through macOS's own AirPlay. The recorder saves audio only as part of a recording you start; sharing that recording is a separate action.
+ 
+@@ -70,9 +70,9 @@ The color picker also uses this permission for Vorssaint's magnifier and keyboar
+ 
+ **Why it comes up.** macOS asks before an app can record your microphone.
+ 
+-**What uses it.** The screen recorder, only when you turn on microphone audio. Your voice is kept on a separate track so you can adjust or remove it in the editor.
++**What uses it.** The screen recorder, only when you turn on microphone audio. Your voice is kept on a separate track so you can adjust or remove it in the editor. Optional karaoke in Dynamic Island also uses it, from Start until the song ends, to hear the pitch you sing; that sound is never recorded.
+ 
+-**If you say no.** Screen recording still works without your microphone. System audio remains a separate choice.
++**If you say no.** Screen recording still works without your microphone. System audio remains a separate choice. Karaoke cannot score a take.
+ 
+ **Optional.** Yes. Microphone audio stays in the recording on your Mac unless you explicitly create a temporary link for the finished video.
+ 
+diff --git a/docs/PRIVACY.md b/docs/PRIVACY.md
+index 90c47e3..908795d 100644
+--- a/docs/PRIVACY.md
++++ b/docs/PRIVACY.md
+@@ -39,6 +39,8 @@ Imported lyrics and timing adjustments are kept for only the current song in mem
+ 
+ The live equalizer is off until you turn it on. When on, it reads the audio output of the current player through a Core Audio process tap on this Mac, limited to the audio processes that player is responsible for, which is how a browser playing through a helper process is heard, and keeps only a fraction of a second of samples in memory to compute seven levels for the island's bars. It does not record, store or send audio. macOS asks for system audio recording permission the first time; if it is declined, the tap only delivers silence, so the bars return to their usual synthetic motion and the tap is released. It is also released when playback stops, when the player moves its sound to another process, and when the option is turned off or the feature is uninstalled from the features hub, where the permission it uses is listed; a change of output device rebuilds it in place.
+ 
++Karaoke is off until you turn it on, and listens only from the moment you press Start until the song ends, you press Finish, or the song has stayed paused for a minute. While a take runs, the microphone is turned into a pitch several times a second and the current player's output is read through the same kind of Core Audio process tap as the live equalizer, to learn which notes the song is playing. The song is only read, never altered, and no vocals are removed from it. Neither sound is recorded, stored or sent: a take is a list of pitches and levels in memory, discarded once it has been scored on this Mac. macOS asks for the microphone the first time, and for system audio recording; if the second is declined, the take is still scored, against the musical scale rather than the song, and says so. If the microphone macOS would choose belongs to a wireless headset, the Mac's own or a wired one is used so the headset keeps playing music at full quality. A take keeps the Mac and its display awake.
++
+ On new setups, AI Agents stays off until you enable it. Updates preserve your existing setting. While it is on, it reads the session logs Claude Code and Codex already keep in your home folder, under `~/.claude/projects` (or `~/.config/claude/projects`), or the Claude Code profile folder you select, and `~/.codex`, where they are, as they grow, the event log GitHub Copilot keeps for each session under `~/.copilot/session-state`, the OpenCode database at `~/.local/share/opencode/opencode.db` and its write-ahead log, opened read-only whether or not OpenCode is running and from thirteen weeks back at most, and Cursor agent transcripts under `~/.cursor/projects/*/agent-transcripts/`. Only token counts, model names, times, session identifiers, recorded costs and the name of the folder each agent worked in are taken from them; prompts, replies, tool output and files are never decoded into anything that is kept. Cursor transcripts supply turn activity and project names. When a reply includes a message ID, a timestamp and token counts in `message.usage`, those fields contribute to local usage history along with the reported model, when available. The app does not request Cursor plan credits. From OpenCode's database the query itself takes out only those values, with each message's role, how it ended and whether it failed, and of the parts that hold its message content only each part's type and state are checked, inside the query, so that content never reaches the app. The plan name and displayed account come from the profile Claude Code caches in `~/.claude.json`, or `.claude.json` inside the selected profile folder. It is parsed in memory; only the plan fields, account and organization identifiers, email address and usage timestamp are retained. Account identifiers and email addresses are not saved in the usage archive. While a Claude Code task shows as working, the section also looks at the small records Claude Code keeps in `sessions/` beside the selected profile’s projects for each running session, and reads only the process and the session each one belongs to, to tell when that session has ended. The section also asks macOS whether the Mac is online, which sends nothing, so a Claude Code task that cannot reach its server stops showing as working once the Mac has been offline for about 20 seconds. A task waiting on a shell command keeps showing, so the identifier Claude Code gives each shell command still running is held in memory until its result appears, and is never saved. Claude's plan limits come from Claude Code when it can check them, as the network list below describes, and otherwise from the history the Claude app keeps in `~/Library/Application Support/Claude/plan-usage-history.json`, of which only the time, the account each reading belongs to and the percentage used of each window are kept. Vorssaint itself never uses a sign-in, keychain item or token. With Claude turned on and the default profile selected, the section's settings also read that history to show when the Claude app last saved its limits, even before the section is turned on, and keep only that time. An agent turned off in the section's settings is not read at all. Those values are held in memory and kept while the display sleeps or the Mac is locked. So that a launch reads only what the agents wrote since, they are also saved to a file in the app's cache folder that only your account can read, with the path of each log, how far it was read and a checksum that tells when it changed. Those paths include your home folder and, for Claude Code, the full path of the folder each session worked in, since Claude Code names its log folders after it. Nothing from OpenCode's database goes into that file. What it gives stays in memory only, and the database is read again at each launch. Time Machine leaves the cache folder out of backups. An app update or a damaged file sets the saved file aside and the logs are read from their start again. Turning the section off drops what is in memory and deletes that file. Costs are computed on your Mac from a public price list that ships with the app and can be kept current, as described below. For an OpenCode model that list does not price, the cost OpenCode recorded is shown.
+ 
+ Playback controls prefer active playback, including a browser video when a music app is paused, and prefer music apps when playback activity is equal, except that the player already being followed keeps its place while paused. When a player needs Automation for directed controls, Vorssaint reads only the playback commands declared in that app's local scripting definition. The music page's shuffle button reads and switches only the shuffle setting the app declares, and whether shuffle is available when the app declares that too. Permission is requested from an explicit button; granting it does not replay an earlier action. Commands address the selected running process and recheck the displayed playback before delivery. Players without compatible controls can still be opened from the island. No playback data is uploaded by these controls.
+@@ -75,7 +77,7 @@ The service validates and rebuilds the MP4 without its original metadata. The vi
+ 
+ Feedback is delivered to private support channels visible to the service owner. After delivery, the text and any technical details you selected remain there until the service owner deletes them. The temporary delivery copy is then deleted; if delivery never succeeds, that copy is permanently deleted after 7 days. No contact information is sent, so feedback cannot receive a direct reply.
+ 
+-8. **Online lyrics, only after you enable the separate lookup option.** While the lyrics view is open, a lookup sends the current song's title, artist, album and duration over HTTPS to `lrclib.net`. If normal matching fails, artist names and album titles may also be sent to `musicbrainz.org` to verify alternate artist names. This lets a native name, transliteration or historical credit match the same artist (for example, 林宥嘉 and Yoga Lin) without embedding artist-specific mappings. When artist aliases are insufficient, the song title may also be checked against recording credits and duration there; lyrics and audio are not sent to MusicBrainz. Audio, artwork, local paths, accounts and listening history are not included. These providers receive ordinary request data, including your public IP address, under their own policies. Requests use an ephemeral session without stored cookies, reject redirects and stop when you hide the view or disable lookup. Lyrics are kept only in memory for the current song. A bounded, temporary metadata cache avoids repeating artist verification; it is cleared when lyrics stop. Local lyric import works without these connections.
++8. **Online lyrics, only after you enable the separate lookup option.** While the lyrics view is open, or a karaoke take is running, a lookup sends the current song's title, artist, album and duration over HTTPS to `lrclib.net`. If normal matching fails, artist names and album titles may also be sent to `musicbrainz.org` to verify alternate artist names. This lets a native name, transliteration or historical credit match the same artist (for example, 林宥嘉 and Yoga Lin) without embedding artist-specific mappings. When artist aliases are insufficient, the song title may also be checked against recording credits and duration there; lyrics and audio are not sent to MusicBrainz. Audio, artwork, local paths, accounts and listening history are not included. These providers receive ordinary request data, including your public IP address, under their own policies. Requests use an ephemeral session without stored cookies, reject redirects and stop when you hide the view or disable lookup. Lyrics are kept only in memory for the current song. A bounded, temporary metadata cache avoids repeating artist verification; it is cleared when lyrics stop. Local lyric import works without these connections.
+ 
+ 9. **The AI price list, only while the AI Agents section is on.** So a model launched after a release still gets an API value, Vorssaint downloads this project's public price list from `raw.githubusercontent.com` at most once a day, and again a few hours after a failed attempt. The request carries only a standard user agent with the app name and its version; no usage, account, identifier or file goes along with it. The list is checked before it is used and kept in the app's own folder; when a download fails, the newer of that saved list and the copy inside the app stays in use. You can turn this off with Keep prices up to date in the section's settings. Requests use an ephemeral session without cookies, and redirects to other addresses are rejected.
+ 
+diff --git a/docs/TROUBLESHOOTING.md b/docs/TROUBLESHOOTING.md
+index 1d3047c..2283935 100644
+--- a/docs/TROUBLESHOOTING.md
++++ b/docs/TROUBLESHOOTING.md
+@@ -35,7 +35,7 @@ This one feeds window titles and thumbnails in the switcher and Dock Preview. If
+ 
+ ### System Audio Recording
+ 
+-This permission is used by the mixer, the optional live equalizer and system audio capture for recordings. If a feature asks for it, open System Settings, Privacy and Security, Screen and System Audio Recording, and switch Vorssaint on. See the [permissions guide](PERMISSIONS.md#system-audio-recording) for what each feature does with the audio.
++This permission is used by the mixer, the optional live equalizer, optional karaoke and system audio capture for recordings. If a feature asks for it, open System Settings, Privacy and Security, Screen and System Audio Recording, and switch Vorssaint on. See the [permissions guide](PERMISSIONS.md#system-audio-recording) for what each feature does with the audio.
+ 
+ ### Automation
+ 

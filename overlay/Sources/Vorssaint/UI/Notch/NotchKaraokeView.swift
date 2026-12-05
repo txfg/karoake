@@ -25,14 +25,34 @@ struct NotchKaraokeView: View {
                                         action: permissions.openMicrophoneSettings)
                     }
                 } else {
-                    NotchEmptyView(symbol: service.microphoneFailed ? "exclamationmark.triangle" : "music.mic",
-                                   message: service.microphoneFailed ? text.microphoneFailed : text.ready) {
+                    NotchEmptyView(symbol: symbol, message: message) {
                         NotchPillButton(title: text.start, prominent: true, action: service.start)
                     }
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // An answer given in System Settings is read here, not only when the
+        // app next comes to the front.
+        .onAppear { permissions.refresh() }
+    }
+
+    /// Why the last press began nothing, or the invitation to press.
+    private var message: String {
+        switch service.trouble {
+        case .microphone: return text.microphoneFailed
+        case .muted: return l10n.s.micMutedHUD
+        case .position: return FeatureStrings.notchMusicExtras(l10n.language).noPosition
+        case nil: return text.ready
+        }
+    }
+
+    private var symbol: String {
+        switch service.trouble {
+        case .microphone: return "exclamationmark.triangle"
+        case .muted: return "mic.slash"
+        case .position, nil: return "music.mic"
+        }
     }
 
     private var singing: some View {
@@ -44,30 +64,48 @@ struct NotchKaraokeView: View {
                     .accessibilityLabel(text.listening)
                 Spacer(minLength: 0)
                 NotchPillButton(title: text.finish, prominent: true, action: service.finish)
-                    .disabled(service.phase != .singing)
             }
         }
         .padding(.top, 6)
+        // The meter is only moved while it is here to be seen.
+        .onAppear { service.watchMeter(true) }
+        .onDisappear { service.watchMeter(false) }
     }
 }
 
-/// The words while singing with the island open, or a note that the song
-/// has none to follow.
+/// The words while singing with the island open, or why there are none to
+/// follow: the song has none, or nobody has yet agreed to look them up, which
+/// is asked here as the lyrics page asks it.
 private struct NotchKaraokeLyrics: View {
     let missing: String
     @ObservedObject private var lyrics = NotchLyricsService.shared
+    @ObservedObject private var l10n = L10n.shared
+    @AppStorage(DefaultsKey.notchLyricsOnline) private var online = false
 
     var body: some View {
         if let words = lyrics.lyrics, !words.instrumental, !words.lines.isEmpty {
             NotchKaraokeVerses()
         } else if lyrics.state == .loading {
             ProgressView().controlSize(.small)
+        } else if lyrics.state == .consent {
+            let extras = FeatureStrings.notchMusicExtras(l10n.language)
+            VStack(spacing: 8) {
+                note(extras.onlineHint).font(.caption)
+                NotchPillButton(title: extras.online) { online = true }
+            }
+            .onChange(of: online) {
+                lyrics.update(playback: NotchMusicService.shared.playback, visible: true)
+            }
         } else {
-            Text(missing)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+            note(missing).font(.callout)
         }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -110,7 +148,7 @@ private struct NotchKaraokeResultView: View {
                 if let score = result.report.score {
                     VStack(spacing: 0) {
                         Text("\(score)")
-                            .font(.system(size: 40, weight: .bold, design: .rounded))
+                            .font(.system(size: 28, weight: .light))
                             .monospacedDigit()
                         Text(text.score).font(.caption).foregroundStyle(.secondary)
                     }
