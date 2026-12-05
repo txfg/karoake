@@ -23,6 +23,7 @@ let package = Package(
                 // These need the app around them.
                 "overlay/Sources/Vorssaint/Services/Notch/NotchKaraokeRecorder.swift",
                 "overlay/Sources/Vorssaint/Services/Notch/NotchKaraokeService.swift",
+                "overlay/Sources/Vorssaint/Services/Notch/NotchKaraokeWords.swift",
             ] + checkout,
             sources: [
                 "overlay/Sources/Vorssaint/Services/Notch/NotchKaraokeSignal.swift",

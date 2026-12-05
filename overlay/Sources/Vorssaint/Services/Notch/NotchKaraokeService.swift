@@ -81,13 +81,25 @@ final class NotchKaraokeService: ObservableObject {
     private var awake: NSObjectProtocol?
     private var microphoneLost = false
     private var meterWatched = false
+    /// Watches the lyrics lookup, to try a video's song where it found none.
+    private var wordsWatch: AnyCancellable?
     /// Names the take in hand, so one that was let go answers nobody.
     private var take = 0
 
     private init() {}
 
     func syncWithPreferences() {
-        guard !NotchKaraokeSupport.isEnabled() else { return }
+        guard !NotchKaraokeSupport.isEnabled() else {
+            if wordsWatch == nil {
+                // Told as the lookup settles, and asked once it has.
+                wordsWatch = NotchLyricsService.shared.$state.sink { state in
+                    guard state == .unavailable else { return }
+                    DispatchQueue.main.async { NotchLyricsService.shared.lookUpVideo() }
+                }
+            }
+            return
+        }
+        wordsWatch = nil
         cancel()
         if phase != .idle { phase = .idle }
         if result != nil { result = nil }
@@ -154,7 +166,10 @@ final class NotchKaraokeService: ObservableObject {
         let title = song?.title ?? ""
         // The words are still this song's: asked for before anything lets them go.
         let lyrics = NotchLyricsService.shared
-        let lines = NotchKaraokeSupport.lines(from: lyrics.lyrics, offset: lyrics.offset, duration: clock.duration)
+        // Words not yet lined up with this recording say nothing of when
+        // a line was sung.
+        let lines = lyrics.fitted
+            ? NotchKaraokeSupport.lines(from: lyrics.lyrics, offset: lyrics.offset, duration: clock.duration) : []
         release()
         recorder.finish(lines: lines) { [weak self] report in
             guard let self, self.take == current, self.phase == .singing else { return }

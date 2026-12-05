@@ -93,10 +93,11 @@ private struct NotchKaraokeLyrics: View {
     @ObservedObject private var lyrics = NotchLyricsService.shared
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.notchLyricsOnline) private var online = false
+    private var text: NotchKaraokeStrings { FeatureStrings.notchKaraoke(l10n.language) }
 
     var body: some View {
         if let words = lyrics.lyrics, !words.instrumental, !words.lines.isEmpty {
-            NotchKaraokeVerses()
+            if lyrics.fitted { NotchKaraokeVerses() } else { note(text.videoWords).font(.callout) }
         } else if lyrics.state == .loading {
             ProgressView().controlSize(.small)
         } else if lyrics.state == .consent {

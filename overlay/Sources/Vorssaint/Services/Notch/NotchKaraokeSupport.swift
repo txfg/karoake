@@ -34,6 +34,10 @@ enum NotchKaraokeSupport {
     /// it, behind the notice of the next song.
     static let scoreGrace = 6.0
 
+    /// How much longer or shorter than the song a video of it may be, in
+    /// seconds: an opening, an ending, a scene in the middle.
+    static let videoSlack = 120.0
+
     static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
         NotchSupport.isEnabled(in: defaults) && AppFeature.notchKaraoke.isAvailable(in: defaults)
             && defaults.bool(forKey: DefaultsKey.notchKaraokeEnabled)
@@ -135,5 +139,69 @@ enum NotchKaraokeSupport {
     static func parts(of report: NotchKaraokeReport, strings: NotchKaraokeStrings) -> [(title: String, value: Int?)] {
         [(strings.pitch, report.pitch), (strings.timing, report.timing),
          (strings.lines, report.lines), (strings.steadiness, report.steadiness)]
+    }
+
+    // MARK: A video's song
+
+    /// What a video's name says beside its song's: all of a bracket has to
+    /// be these words for the bracket to go. "Live", "remix", "acoustic" and
+    /// the like are not among them: those are other recordings, whose words
+    /// and timing the album's are not.
+    private static let videoWords: Set<String> = [
+        "official", "oficial", "officiel", "officielle", "offizielles", "offizielle", "ufficiale", "music", "musical",
+        "video", "vídeo", "videoclip", "clip", "audio", "lyric", "lyrics", "letra", "visualizer", "visualiser",
+        "mv", "hd", "hq", "4k", "официальный", "официальное", "клип", "видео", "公式", "官方", "官方mv", "뮤직비디오",
+    ]
+
+    /// The song a video is of, read from how videos are named: "Artist -
+    /// Title (Official Video)". Nil for a name that says nothing of the kind,
+    /// as every track from a music app does, and then nothing more is looked
+    /// up for it.
+    static func videoSong(title: String, artist: String) -> (title: String, artist: String)? {
+        var name = title
+        var marked = false
+        if let brackets = try? NSRegularExpression(pattern: #"\s*[\(\[]([^\(\)\[\]]*)[\)\]]"#) {
+            for match in brackets.matches(in: title, range: NSRange(title.startIndex..., in: title)).reversed() {
+                guard let whole = Range(match.range, in: name), let inside = Range(match.range(at: 1), in: name) else { continue }
+                let words = name[inside].lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted)
+                    .filter { !$0.isEmpty }
+                guard !words.isEmpty, words.allSatisfy(videoWords.contains) else { continue }
+                name.removeSubrange(whole)
+                marked = true
+            }
+        }
+        name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A channel's name stands where an artist's would.
+        var singer = artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        for ending in [" - Topic", "VEVO"] {
+            if let range = singer.range(of: ending, options: [.anchored, .backwards, .caseInsensitive]),
+               range.lowerBound > singer.startIndex {
+                singer = String(singer[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        if let dash = name.range(of: #"\s+[-–—]\s+"#, options: .regularExpression) {
+            let before = String(name[..<dash.lowerBound])
+            let after = String(name[dash.upperBound...])
+            if plain(before) == plain(singer) {
+                name = after
+            } else if plain(after) == plain(singer) {
+                name = before
+            } else if marked {
+                // Only a name that called itself a video is taken apart on
+                // its word: a dash is part of many a title.
+                singer = before
+                name = after
+            }
+        }
+        name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !singer.isEmpty, name != title || singer != artist else { return nil }
+        return (name, singer)
+    }
+
+    /// A name as it is compared: its letters and digits, whatever stands
+    /// between them.
+    private static func plain(_ text: String) -> String {
+        text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .components(separatedBy: CharacterSet.alphanumerics.inverted).joined()
     }
 }

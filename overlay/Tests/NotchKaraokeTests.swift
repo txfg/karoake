@@ -12,6 +12,7 @@ enum NotchKaraokeTests {
         preferences(suite)
         takes(suite)
         words(suite)
+        videos(suite)
         scoring(suite)
         strings(suite)
     }
@@ -211,12 +212,71 @@ enum NotchKaraokeTests {
                      "a report is plain data that survives being written out and read back")
     }
 
+    /// One recording as the catalog's search answers with it.
+    private static func record(_ title: String, _ artist: String, _ album: String, _ duration: Double,
+                               timed: Bool = true) -> [String: Any] {
+        ["id": Int(duration), "trackName": title, "artistName": artist, "albumName": album, "duration": duration,
+         "instrumental": false, "plainLyrics": "First line\nSecond line",
+         "syncedLyrics": timed ? "[00:12.00] First line\n[00:16.50] Second line\n[03:50.00] Last line" : ""]
+    }
+
+    private static func videos(_ suite: TestSuite) {
+        func found(_ records: [[String: Any]], for song: NotchMusicIdentity) -> (lyrics: NotchLyrics, slack: Double)? {
+            (try? JSONSerialization.data(withJSONObject: records)).flatMap { NotchLyricsSupport.videoLyrics(in: $0, for: song) }
+        }
+        // A music video as a browser names it: 4:32, where the album's song is 4:09.
+        let named = RadialNowPlayingSnapshot(title: "The Example Band - Paper Lanterns (Official Music Video)",
+                                             artist: "The Example Band", album: nil, artworkData: nil,
+                                             appBundleIdentifier: "com.apple.Safari", appPID: 42)
+        let video = NotchMusicIdentity(NotchPlayback(track: named, isPlaying: true, elapsed: 0, duration: 272, rate: 1,
+                                                     sampledAt: Date(timeIntervalSinceReferenceDate: 1_000), canSeek: true))
+        let album = record("Paper Lanterns", "The Example Band", "Lanterns", 249)
+        guard let song = NotchLyricsSupport.videoSong(of: video) else {
+            return suite.expect(false, "a video's name gives the song it is of")
+        }
+        suite.expect(song.title == "Paper Lanterns" && song.artist == "The Example Band" && song.duration == 272
+                     && song.bundle == video.bundle && song.pid == video.pid,
+                     "a video's name gives the song it is of, as the same recording")
+        suite.expect(NotchLyricsSupport.videoSong(of: song) == nil, "a song's own name is no video's")
+        let borrowed = found([album, record("Paper Lanterns", "Somebody Else", "Covers", 250),
+                              record("Paper Lanterns", "The Example Band", "Lanterns", 248, timed: false)], for: song)
+        suite.expect(borrowed?.slack == 23 && borrowed?.lyrics.lines.count == 3,
+                     "the album's timed words are borrowed for its video, and how far apart the two run is kept")
+        suite.expect(found([record("Paper Lanterns", "The Example Band", "Lanterns", 271), album], for: song)?.slack == 0,
+                     "a recording of the video's own length is taken as it is")
+        suite.expect(found([record("Paper Lanterns", "The Example Band", "Lanterns", 249, timed: false)], for: song) == nil
+                     && found([record("Paper Lanterns", "The Example Band", "Lanterns", 90)], for: song) == nil
+                     && found([record("Other Song", "The Example Band", "Lanterns", 249)], for: song) == nil,
+                     "nothing is borrowed without times, from a recording far from the video's length, or from another song")
+
+        var memory = NotchLyricsMemory()
+        memory.select(video)
+        guard let borrowed, memory.replace(borrowed.lyrics, for: video, reach: NotchLyricsMemory.ownReach + borrowed.slack) else {
+            return suite.expect(false, "borrowed words are kept for the video")
+        }
+        suite.expect(memory.borrowed && !memory.fitted && memory.reach == 33 && memory.offset == 0,
+                     "borrowed words keep no time of their own until they are lined up")
+        memory.align(line: 0, at: 30.1)
+        suite.expect(memory.offset == 18 && memory.fitted, "the line pointed at is put where it was heard")
+        memory.align(line: 0, at: 500)
+        memory.align(line: 9, at: 30)
+        suite.expect(memory.offset == 33, "no further than the two lengths differ, and a line that is not there moves nothing")
+        var own = NotchLyricsMemory()
+        own.select(video)
+        _ = own.replace(borrowed.lyrics, for: video)
+        own.adjustOffset(by: 25)
+        suite.expect(!own.borrowed && own.fitted && own.offset == 10, "a recording's own words move as far as they always have")
+        memory.select(song)
+        suite.expect(!memory.borrowed && memory.fitted && memory.offset == 0 && memory.lyrics == nil,
+                     "and the next recording starts over")
+    }
+
     private static func strings(_ suite: TestSuite) {
         let english = FeatureStrings.notchKaraoke(.enUS)
         for language in AppLanguage.allCases {
             let text = FeatureStrings.notchKaraoke(language)
             let strings = Mirror(reflecting: text).children.compactMap { $0.value as? String }
-            suite.expect(strings.count == 38 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
+            suite.expect(strings.count == 39 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
                          "karaoke has complete user-facing strings in \(language.rawValue)")
             if language != .enUS {
                 suite.expect(text.description != english.description && text.hint != english.hint

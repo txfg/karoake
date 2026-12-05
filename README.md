@@ -39,6 +39,13 @@ That builds Vorssaint's separate Developer variant with karaoke in it. Then:
    scored on pitch.
 3. Play a song, open the island's music page, press the microphone, **Start singing**.
 
+While you sing, the page draws the last six seconds: the notes the song is
+sounding as bars, and your voice as a line over them, white where it is on one
+of those notes and orange where it is off. The small gauge beside Finish shows
+how far the note you are holding is from the nearest one, flat to the left and
+sharp to the right. It is a picture of what was just sung, not of what comes
+next: the song is only known as it plays.
+
 macOS asks for the microphone on the first take, and for system audio recording
 so the song's notes can be read. A take ends with the song, when you press
 Finish, or after the song has sat paused for a minute. It also ends early when
@@ -51,6 +58,21 @@ says so instead of giving a score.
 
 The floating lyrics hang under the closed island. They step aside while the
 island is open, hidden, showing a notice or tucked away for a fullscreen app.
+
+### Music videos
+
+Vorssaint finds timed lyrics by title, artist and length. A video is named
+"Artist - Title (Official Video)" and often runs longer than the album track,
+so the lookup finds nothing for it. With karaoke on, such a video is looked up
+once more under the song's plain name, and the album recording's timed words
+are borrowed when its length is within two minutes of the video's.
+
+Borrowed words do not know where the video's intro ends. Open **Lyrics** on the
+music page and tap the line being sung: the words are lined up from there, and
+the ± buttons fine-tune. Until that is done karaoke shows a hint instead of
+verses, and a take is scored on pitch and steadiness only. The line-up lasts
+while that song is the one playing. YouTube's automatic captions are not used: they are not offered
+to other apps, and they mishear sung words.
 
 ## How it scores
 
@@ -94,11 +116,9 @@ result says so: that can tell flat from sharp, not a wrong note from a right one
 - **A score after the player has quit.** The full result lives on the music
   page, which Vorssaint shows only while something is playing. If the player
   quits as the song ends, only the short score under the island is seen.
-- **Words for a music video.** Vorssaint finds timed lyrics by title, artist
-  and length, and takes them only when the length matches the recording within
-  two seconds. A video with an intro or an ending is a different length from
-  the album track, so it often has no words, and then lines and timing are not
-  scored: pitch and steadiness still are.
+- **The melody among the bars.** The picture shows every note sounding in the
+  song, chords and bass included, folded into one octave. It cannot mark which
+  of them is the tune.
 - **Speakers.** With the song playing out loud the microphone hears it too.
   What the song drowns is left out, and the report says to use headphones.
 - **Calibration.** The numbers come from synthetic singers and songs. They have
@@ -133,14 +153,16 @@ microphone is open only from Start to the end of the take. If the Mac would
 pick a Bluetooth headset's microphone, its own or a USB one is used instead
 where there is one, because a headset drops to call quality while its
 microphone is on. Lyrics are looked up online during a take only once you have
-agreed to online lookup, on the lyrics page or on karaoke's own.
+agreed to online lookup, on the lyrics page or on karaoke's own. A music video
+is then asked for a second time under its song's plain name, at the same
+catalog and nowhere else.
 
 ## Layout
 
 | Path | What |
 |---|---|
 | `overlay/` | New files, laid out as in Vorssaint: engine, service, island page, floating stage, strings in 15 languages, tests |
-| `patches/vorssaint.patch` | Edits to existing Vorssaint files: catalog entry, settings switch, music page button, audio reader seam, permission texts, privacy and permission docs |
+| `patches/vorssaint.patch` | Edits to existing Vorssaint files: catalog entry, settings switch, music page button, audio reader seam, the island's room for a third toggle, borrowed words in the lyrics page, permission texts, privacy and permission docs |
 | `UPSTREAM` | The Vorssaint commit the patch is made against |
 | `Tools/apply.sh` | Clones that commit and applies both |
 | `Package.swift`, `Engine/` | Scaffolding that builds and tests the engine on its own, off a Mac. Not part of what goes into Vorssaint |
@@ -149,13 +171,14 @@ agreed to online lookup, on the lyrics page or on karaoke's own.
 
 | | |
 |---|---|
-| Engine and take logic, 37 tests on synthetic singers and songs (`swift test`) | passing on Linux, Swift 6.0.3 |
+| Engine and take logic, 46 tests on synthetic singers and songs (`swift test`) | passing on Linux, Swift 6.0.3 |
 | Patch applies cleanly to the pinned commit | checked |
 | Vorssaint's test source generator still runs with the new tests | checked |
 | Every changed or new Swift file parses | checked |
 | Two rounds of independent review (compile, scoring, lifecycle, performance, fit) | findings fixed or listed above |
 | The app compiles, signs, installs and runs with karaoke in it (`./build.sh --dev --install`) | done once, on an Apple Silicon Mac with the macOS 26 SDK |
 | Vorssaint's own test suite passes with karaoke in it | **not yet**: `.github/workflows` here runs it on a Mac once pushed |
+| The live pitch picture, and words borrowed for a video | logic tested on Linux (the second against Vorssaint's real lyrics matcher); their drawing and the tap to line up **not yet** compiled or seen on a Mac |
 | Microphone, system audio and a scored take on a real Mac | one take, a YouTube video through the speakers: it started, listened and scored |
 | The floating lyrics beside Mission Control, Spaces and screen sharing | **not yet** |
 | Scores against real singers and real songs | **not yet**: synthetic audio only |

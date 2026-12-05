@@ -609,6 +609,130 @@ index 7d920fb..d82e7f6 100644
          }
          return true
      }
+diff --git a/Sources/Vorssaint/Services/Notch/NotchLyricsService.swift b/Sources/Vorssaint/Services/Notch/NotchLyricsService.swift
+index 43fdc59..e75e3f4 100644
+--- a/Sources/Vorssaint/Services/Notch/NotchLyricsService.swift
++++ b/Sources/Vorssaint/Services/Notch/NotchLyricsService.swift
+@@ -12,6 +12,13 @@ final class NotchLyricsService: ObservableObject {
+     @Published private var memory = NotchLyricsMemory()
+     var lyrics: NotchLyrics? { memory.lyrics }
+     var offset: Double { memory.offset }
++    /// The words are another cut's of the song, and whether the listener has
++    /// lined them up with this one yet.
++    var borrowed: Bool { memory.borrowed }
++    var fitted: Bool { memory.fitted }
++    /// The recording karaoke last looked for as a video and had an answer
++    /// about. It is not looked for again until another has been.
++    private var videoAttempt: NotchMusicIdentity?
+     private var track: NotchMusicIdentity? { memory.track }
+     private var session: URLSession?
+     private var generation = UUID()
+@@ -71,6 +78,51 @@ final class NotchLyricsService: ObservableObject {
+ 
+     func adjustOffset(by amount: Double) { memory.adjustOffset(by: amount) }
+     func resetOffset() { memory.resetOffset() }
++    func align(line: Int, at position: Double) { memory.align(line: line, at: position) }
++
++    /// Karaoke's one more try for a recording the lookup found no words for:
++    /// as a video of a song, under the song's own name. Asked for from
++    /// outside, once the lookup has settled, so the lookup itself is as it
++    /// was. The same catalog is asked, under the same consent, at most twice.
++    func lookUpVideo() {
++        guard state == .unavailable, visible, lyrics == nil, let track, videoAttempt != track,
++              NotchKaraokeSupport.isEnabled(), NotchLyricsSupport.onlineEnabled(),
++              let song = NotchLyricsSupport.videoSong(of: track) else { return }
++        let urls = Array(NotchLyricsSupport.searchURLs(for: song).prefix(2))
++        guard !urls.isEmpty else { videoAttempt = track; return }
++        state = .loading
++        searchVideo(track, as: song, urls: urls, found: nil, failed: false, generation: generation)
++    }
++
++    private func searchVideo(_ track: NotchMusicIdentity, as song: NotchMusicIdentity, urls: [URL],
++                             found: (lyrics: NotchLyrics, slack: Double)?, failed: Bool, generation requested: UUID) {
++        guard acceptsResult(for: track, generation: requested) else { return }
++        guard found == nil, let url = urls.first else {
++            // Words of another length are the listener's to line up, within
++            // what the two lengths differ by.
++            if let found, memory.replace(found.lyrics, for: track, reach: found.slack > 0
++                                         ? NotchLyricsMemory.ownReach + found.slack : NotchLyricsMemory.ownReach) {
++                videoAttempt = track
++                state = .ready
++            } else if failed {
++                // Not an answer: Retry, or the page coming back, asks again.
++                state = .failed
++            } else {
++                videoAttempt = track
++                state = .unavailable
++            }
++            return
++        }
++        session = NotchLyricsDownload.load(url, maximumBytes: NotchLyricsSupport.maximumSearchBytes) { [weak self] result in
++            let found = result.data.flatMap { NotchLyricsSupport.videoLyrics(in: $0, for: song) }
++            DispatchQueue.main.async {
++                guard let self, self.acceptsResult(for: track, generation: requested) else { return }
++                self.session = nil
++                self.searchVideo(track, as: song, urls: result.canSearch ? Array(urls.dropFirst()) : [], found: found,
++                                 failed: failed || result.failed, generation: requested)
++            }
++        }
++    }
+ 
+     func hide() {
+         cancel()
+diff --git a/Sources/Vorssaint/Services/Notch/NotchLyricsSupport.swift b/Sources/Vorssaint/Services/Notch/NotchLyricsSupport.swift
+index 57ddaac..2d7dc7b 100644
+--- a/Sources/Vorssaint/Services/Notch/NotchLyricsSupport.swift
++++ b/Sources/Vorssaint/Services/Notch/NotchLyricsSupport.swift
+@@ -77,24 +77,47 @@ struct NotchLyricsMemory {
+     private(set) var track: NotchMusicIdentity?
+     private(set) var lyrics: NotchLyrics?
+     private(set) var offset = 0.0
++    /// How far the listener may move the lyrics, in seconds. A recording's
++    /// own are never far off. Words borrowed from another cut of the song,
++    /// as karaoke borrows the album's for a video, can be: by as much as the
++    /// two differ in length.
++    private(set) var reach = NotchLyricsMemory.ownReach
++    /// Borrowed words keep no time until the listener has lined them up.
++    private(set) var fitted = true
++    static let ownReach = 10.0
++    var borrowed: Bool { reach > Self.ownReach }
+ 
+     mutating func select(_ next: NotchMusicIdentity?) {
+         guard next != track else { return }
+         track = next
+         lyrics = nil
+         offset = 0
++        reach = Self.ownReach
++        fitted = true
+     }
+ 
+-    @discardableResult mutating func replace(_ lyrics: NotchLyrics?, for expected: NotchMusicIdentity) -> Bool {
++    @discardableResult mutating func replace(_ lyrics: NotchLyrics?, for expected: NotchMusicIdentity,
++                                             reach: Double = NotchLyricsMemory.ownReach) -> Bool {
+         guard track == expected else { return false }
+         self.lyrics = lyrics
+         offset = 0
++        self.reach = reach.isFinite ? max(Self.ownReach, reach) : Self.ownReach
++        fitted = !borrowed
+         return true
+     }
+ 
+     mutating func adjustOffset(by amount: Double) {
+         guard track != nil, amount.isFinite else { return }
+-        offset = min(10, max(-10, ((offset + amount) * 4).rounded() / 4))
++        offset = min(reach, max(-reach, ((offset + amount) * 4).rounded() / 4))
++        fitted = true
++    }
++
++    /// Puts the line at `index` where the song is now: the listener heard it
++    /// start and said so.
++    mutating func align(line index: Int, at position: Double) {
++        guard let lyrics, lyrics.lines.indices.contains(index), position.isFinite else { return }
++        offset = min(reach, max(-reach, ((position - lyrics.lines[index].time) * 4).rounded() / 4))
++        fitted = true
+     }
+ 
+     mutating func resetOffset() { offset = 0 }
 diff --git a/Sources/Vorssaint/Services/Notch/NotchService.swift b/Sources/Vorssaint/Services/Notch/NotchService.swift
 index a9853c4..41a250e 100644
 --- a/Sources/Vorssaint/Services/Notch/NotchService.swift
@@ -779,6 +903,37 @@ index bb2ee2d..e4402c5 100644
      /// The sections button leads the row, unless the page lays out its
      /// leading side itself, as the player does: the row then ends with it.
      var rowShowsSectionsButton: Bool { sectionsButtonInRow && pageTop != .wrapsCamera }
+diff --git a/Sources/Vorssaint/UI/Notch/NotchLyricsView.swift b/Sources/Vorssaint/UI/Notch/NotchLyricsView.swift
+index 2df8e8c..2ec0e98 100644
+--- a/Sources/Vorssaint/UI/Notch/NotchLyricsView.swift
++++ b/Sources/Vorssaint/UI/Notch/NotchLyricsView.swift
+@@ -21,6 +21,13 @@ struct NotchLyricsView: View {
+                         NotchPillButton(title: text.importLyrics, action: service.importLyrics)
+                     }
+                 } else if !lyrics.lines.isEmpty, playback.hasPosition {
++                    // Karaoke's words for a video are the album's: how to
++                    // line them up is said until it has been done.
++                    if service.borrowed, !service.fitted {
++                        Text(FeatureStrings.notchKaraoke(l10n.language).videoWords)
++                            .font(.caption).foregroundStyle(.secondary)
++                            .fixedSize(horizontal: false, vertical: true)
++                    }
+                     synced(lyrics)
+                     // Importing is a one-off; it shares the timing row as an
+                     // icon instead of a row of its own under the verses.
+@@ -131,6 +138,12 @@ struct NotchLyricsView: View {
+                                 .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: index == active)
+                                 .frame(maxWidth: .infinity, alignment: .leading)
+                                 .fixedSize(horizontal: false, vertical: true)
++                                // Borrowed words are lined up by pointing at
++                                // the line being sung. A recording's own are
++                                // not touched this way.
++                                .contentShape(Rectangle())
++                                .onTapGesture { service.align(line: index, at: playback.position(at: .now)) }
++                                .allowsHitTesting(service.borrowed)
+                                 .id(index)
+                         }
+                     }.padding(.vertical, 6)
 diff --git a/Sources/Vorssaint/UI/Notch/NotchMusicView.swift b/Sources/Vorssaint/UI/Notch/NotchMusicView.swift
 index f64e978..7c3abb1 100644
 --- a/Sources/Vorssaint/UI/Notch/NotchMusicView.swift
@@ -1107,10 +1262,10 @@ index 87f1572..69bdc21 100644
                          // Each side past the button keeps what a page's row keeps
                          // beside a camera, unless the chosen width stops the island.
 diff --git a/build.sh b/build.sh
-index 84020e6..6572eee 100755
+index 84020e6..337356c 100755
 --- a/build.sh
 +++ b/build.sh
-@@ -300,6 +300,10 @@ if (( TEST )); then
+@@ -300,6 +300,11 @@ if (( TEST )); then
          Sources/Vorssaint/Core/NotchClipboardSizeStrings.swift
          Sources/Vorssaint/Services/Notch/NotchLyricsSupport.swift
          Sources/Vorssaint/Services/Notch/NotchQueueSupport.swift
@@ -1118,6 +1273,7 @@ index 84020e6..6572eee 100755
 +        Sources/Vorssaint/Services/Notch/NotchKaraokeSignal.swift
 +        Sources/Vorssaint/Services/Notch/NotchKaraokeScoring.swift
 +        Sources/Vorssaint/Services/Notch/NotchKaraokeSupport.swift
++        Sources/Vorssaint/Services/Notch/NotchKaraokeWords.swift
          Sources/Vorssaint/Services/Notch/NotchPreferredPlayer.swift
          Sources/Vorssaint/Core/NotchFilesStrings.swift
          Sources/Vorssaint/Core/NotchWatchStrings.swift
@@ -1161,7 +1317,7 @@ index bf6d347..85e907c 100644
  **Optional.** Yes. Microphone audio stays in the recording on your Mac unless you explicitly create a temporary link for the finished video.
  
 diff --git a/docs/PRIVACY.md b/docs/PRIVACY.md
-index 90c47e3..2c44f38 100644
+index 90c47e3..276b80a 100644
 --- a/docs/PRIVACY.md
 +++ b/docs/PRIVACY.md
 @@ -39,6 +39,8 @@ Imported lyrics and timing adjustments are kept for only the current song in mem
@@ -1178,7 +1334,7 @@ index 90c47e3..2c44f38 100644
  Feedback is delivered to private support channels visible to the service owner. After delivery, the text and any technical details you selected remain there until the service owner deletes them. The temporary delivery copy is then deleted; if delivery never succeeds, that copy is permanently deleted after 7 days. No contact information is sent, so feedback cannot receive a direct reply.
  
 -8. **Online lyrics, only after you enable the separate lookup option.** While the lyrics view is open, a lookup sends the current song's title, artist, album and duration over HTTPS to `lrclib.net`. If normal matching fails, artist names and album titles may also be sent to `musicbrainz.org` to verify alternate artist names. This lets a native name, transliteration or historical credit match the same artist (for example, 林宥嘉 and Yoga Lin) without embedding artist-specific mappings. When artist aliases are insufficient, the song title may also be checked against recording credits and duration there; lyrics and audio are not sent to MusicBrainz. Audio, artwork, local paths, accounts and listening history are not included. These providers receive ordinary request data, including your public IP address, under their own policies. Requests use an ephemeral session without stored cookies, reject redirects and stop when you hide the view or disable lookup. Lyrics are kept only in memory for the current song. A bounded, temporary metadata cache avoids repeating artist verification; it is cleared when lyrics stop. Local lyric import works without these connections.
-+8. **Online lyrics, only after you enable the separate lookup option.** While the lyrics view is open, or a karaoke take is running, a lookup sends the current song's title, artist, album and duration over HTTPS to `lrclib.net`. If normal matching fails, artist names and album titles may also be sent to `musicbrainz.org` to verify alternate artist names. This lets a native name, transliteration or historical credit match the same artist (for example, 林宥嘉 and Yoga Lin) without embedding artist-specific mappings. When artist aliases are insufficient, the song title may also be checked against recording credits and duration there; lyrics and audio are not sent to MusicBrainz. Audio, artwork, local paths, accounts and listening history are not included. These providers receive ordinary request data, including your public IP address, under their own policies. Requests use an ephemeral session without stored cookies, reject redirects and stop when you hide the view or disable lookup. Lyrics are kept only in memory for the current song. A bounded, temporary metadata cache avoids repeating artist verification; it is cleared when lyrics stop. Local lyric import works without these connections.
++8. **Online lyrics, only after you enable the separate lookup option.** While the lyrics view is open, or a karaoke take is running, a lookup sends the current song's title, artist, album and duration over HTTPS to `lrclib.net`. If normal matching fails, artist names and album titles may also be sent to `musicbrainz.org` to verify alternate artist names. This lets a native name, transliteration or historical credit match the same artist (for example, 林宥嘉 and Yoga Lin) without embedding artist-specific mappings. When artist aliases are insufficient, the song title may also be checked against recording credits and duration there; lyrics and audio are not sent to MusicBrainz. With karaoke on, a music video for which nothing was found is asked for at `lrclib.net` once more under its song's plain name, the title without the artist and without notes such as "Official Video"; the album recording's lyrics may then be shown for it, to be lined up by tapping the line being sung. Audio, artwork, local paths, accounts and listening history are not included. These providers receive ordinary request data, including your public IP address, under their own policies. Requests use an ephemeral session without stored cookies, reject redirects and stop when you hide the view or disable lookup. Lyrics are kept only in memory for the current song. A bounded, temporary metadata cache avoids repeating artist verification; it is cleared when lyrics stop. Local lyric import works without these connections.
  
  9. **The AI price list, only while the AI Agents section is on.** So a model launched after a release still gets an API value, Vorssaint downloads this project's public price list from `raw.githubusercontent.com` at most once a day, and again a few hours after a failed attempt. The request carries only a standard user agent with the app name and its version; no usage, account, identifier or file goes along with it. The list is checked before it is used and kept in the app's own folder; when a download fails, the newer of that saved list and the copy inside the app stays in use. You can turn this off with Keep prices up to date in the section's settings. Requests use an ephemeral session without cookies, and redirects to other addresses are rejected.
  

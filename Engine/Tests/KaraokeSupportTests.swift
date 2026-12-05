@@ -160,4 +160,31 @@ final class KaraokeSupportTests: XCTestCase {
         XCTAssertEqual(parts.map(\.title), ["Pitch", "Timing", "Lines", "Steadiness"])
         XCTAssertEqual(parts.map(\.value), [nil, nil, nil, nil], "an empty take has nothing to show for any of them")
     }
+
+    func testAVideosNameGivesItsSong() {
+        func song(_ title: String, _ artist: String) -> String? {
+            NotchKaraokeSupport.videoSong(title: title, artist: artist).map { "\($0.artist) / \($0.title)" }
+        }
+        // As a browser names a video, with the artist said twice.
+        XCTAssertEqual(song("The Example Band - Paper Lanterns (Official Music Video)", "The Example Band"),
+                       "The Example Band / Paper Lanterns")
+        XCTAssertEqual(song("Paper Lanterns [Official Video] (4K)", "The Example Band"), "The Example Band / Paper Lanterns")
+        XCTAssertEqual(song("Paper Lanterns (Lyrics)", "TheExampleBandVEVO"), "TheExampleBand / Paper Lanterns")
+        XCTAssertEqual(song("Paper Lanterns – The Example Band", "The Example Band - Topic"), "The Example Band / Paper Lanterns")
+        // A channel that is not the artist: the name is taken at its word, once it calls itself a video.
+        XCTAssertEqual(song("The Example Band - Paper Lanterns (Official Audio)", "Some Label"), "The Example Band / Paper Lanterns")
+        XCTAssertEqual(song("Canción — Bánd (Vídeo Oficial)", "band"), "band / Canción")
+        // Another recording keeps its name, and so finds no album's words.
+        XCTAssertEqual(song("The Example Band - Paper Lanterns (Live at the Hall)", "The Example Band"),
+                       "The Example Band / Paper Lanterns (Live at the Hall)")
+        XCTAssertEqual(song("Paper Lanterns (Acoustic Video)", "The Example Band"), nil)
+        XCTAssertEqual(song("Paper Lanterns (feat. Someone) (Official Video)", "The Example Band"),
+                       "The Example Band / Paper Lanterns (feat. Someone)")
+        // A track from a music app says nothing of the kind, dash or no dash.
+        XCTAssertNil(song("Paper Lanterns", "The Example Band"))
+        XCTAssertNil(song("Symphony No. 5 - Allegro", "An Orchestra"))
+        XCTAssertNil(song("Paper Lanterns (Remastered 2011)", "The Example Band"))
+        XCTAssertNil(song("(Official Video)", "The Example Band"))
+        XCTAssertNil(song("", ""))
+    }
 }

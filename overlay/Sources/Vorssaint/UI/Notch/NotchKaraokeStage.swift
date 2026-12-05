@@ -166,7 +166,8 @@ private struct NotchKaraokeStageView: View {
 }
 
 /// The sung line over the next one, changing only where the lyrics do. Shows
-/// nothing for a song without timed words.
+/// nothing for a song without timed words, or with a video's borrowed ones
+/// before they are lined up.
 struct NotchKaraokeVerses: View {
     @ObservedObject private var music = NotchMusicService.shared
     @ObservedObject private var lyrics = NotchLyricsService.shared
@@ -174,7 +175,7 @@ struct NotchKaraokeVerses: View {
 
     var body: some View {
         if let playback = music.playback, playback.hasPosition, let words = lyrics.lyrics,
-           !words.instrumental, !words.lines.isEmpty {
+           !words.instrumental, !words.lines.isEmpty, lyrics.fitted {
             TimelineView(.explicit(words.changeDates(for: playback, offset: lyrics.offset, from: .now))) { context in
                 let verses = NotchKaraokeSupport.verses(of: words, at: playback.position(at: context.date),
                                                         offset: lyrics.offset)
