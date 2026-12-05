@@ -19,6 +19,7 @@ final class NotchKaraokeStage {
     private var panel: OverlayPanel?
     private var islandWatch: AnyCancellable?
     private var placing = false
+    private var settle: DispatchWorkItem?
     private var leave: DispatchWorkItem?
 
     private init() {}
@@ -46,6 +47,8 @@ final class NotchKaraokeStage {
     func hide() {
         leave?.cancel()
         leave = nil
+        settle?.cancel()
+        settle = nil
         islandWatch = nil
         panel?.orderOut(nil)
         // The window goes with its words. A take a week away makes another.
@@ -53,13 +56,18 @@ final class NotchKaraokeStage {
     }
 
     private func placeSoon() {
-        guard !placing else { return }
-        placing = true
-        DispatchQueue.main.async { [weak self] in
-            self?.placing = false
-            self?.place()
+        if !placing {
+            placing = true
+            DispatchQueue.main.async { [weak self] in
+                self?.placing = false
+                self?.place()
+            }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in self?.place() }
+        // One look after the last change, however many came in a row.
+        settle?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.place() }
+        settle = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
     }
 
     private func place() {
@@ -73,10 +81,12 @@ final class NotchKaraokeStage {
         let frame = CGRect(x: (island.midX - Self.size.width / 2).rounded(),
                            y: (island.minY - Self.gap - Self.size.height).rounded(),
                            width: Self.size.width, height: Self.size.height)
-        panel.sharingType = NotchSupport.showsInCaptures() ? .readOnly : .none
-        if panel.frame != frame { panel.setFrame(frame, display: false) }
+        let sharing: NSWindow.SharingType = NotchSupport.showsInCaptures() ? .readOnly : .none
+        if panel.sharingType != sharing { panel.sharingType = sharing }
+        let moved = panel.frame != frame
+        if moved { panel.setFrame(frame, display: false) }
         // Under the island, so whatever the island grows covers the words.
-        NotchService.shared.orderBelowIsland(panel)
+        if moved || !panel.isVisible { NotchService.shared.orderBelowIsland(panel) }
     }
 
     private func makePanel() -> OverlayPanel {
