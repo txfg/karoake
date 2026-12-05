@@ -610,7 +610,7 @@ index 7d920fb..d82e7f6 100644
          return true
      }
 diff --git a/Sources/Vorssaint/Services/Notch/NotchService.swift b/Sources/Vorssaint/Services/Notch/NotchService.swift
-index a9853c4..1ecddbb 100644
+index a9853c4..41a250e 100644
 --- a/Sources/Vorssaint/Services/Notch/NotchService.swift
 +++ b/Sources/Vorssaint/Services/Notch/NotchService.swift
 @@ -925,6 +925,7 @@ final class NotchService: ObservableObject {
@@ -621,7 +621,15 @@ index a9853c4..1ecddbb 100644
          let launcher = QuickLauncherService.shared
          return pageSize(in: expandedGeometry, module: showingAppPanel ? .tools : selected,
                          detail: selectedMetric != nil, panel: showingAppPanel,
-@@ -953,14 +954,15 @@ final class NotchService: ObservableObject {
+@@ -949,18 +950,26 @@ final class NotchService: ObservableObject {
+     func previewGeometry(for module: NotchModule) -> NotchGeometry {
+         var result = geometry.page(module, controls: NotchSupport.controls(),
+                                    sectionsButton: !NotchQuickAccessConfiguration.current().actions.contains(.explore))
+-        if result.pageTop == .wrapsCamera { result.pageTrailingControls = playerToggleCount }
++        if result.pageTop == .wrapsCamera {
++            result.pageTrailingControls = playerToggleCount
++            result.pageTrailingCapacity = playerToggleCapacity
++        }
          return result
      }
  
@@ -630,7 +638,12 @@ index a9853c4..1ecddbb 100644
 +    /// The lyrics, queue and karaoke toggles the player hands its row while a
 +    /// song plays, read as the page reads them.
      private var playerToggleCount: Int {
-         guard NotchMusicService.shared.playback != nil else { return 0 }
+-        guard NotchMusicService.shared.playback != nil else { return 0 }
++        NotchMusicService.shared.playback != nil ? playerToggleCapacity : 0
++    }
++
++    /// As many as a song would bring, whether or not one plays.
++    private var playerToggleCapacity: Int {
          let defaults = UserDefaults.standard
          var count = 0
          if defaults.bool(forKey: DefaultsKey.notchLyricsEnabled), AppFeature.notchLyrics.isAvailable { count += 1 }
@@ -639,7 +652,19 @@ index a9853c4..1ecddbb 100644
          return count
      }
  
-@@ -1239,10 +1241,13 @@ final class NotchService: ObservableObject {
+@@ -1012,7 +1021,10 @@ final class NotchService: ObservableObject {
+         result.requiresFullWidthHeader = selected == .captures && captureActions != nil
+             && !showingSections && !showingAppPanel && selectedMetric == nil
+         result.pageTop = expandedPageTop
+-        if result.pageTop == .wrapsCamera { result.pageTrailingControls = playerToggleCount }
++        if result.pageTop == .wrapsCamera {
++            result.pageTrailingControls = playerToggleCount
++            result.pageTrailingCapacity = playerToggleCapacity
++        }
+         // Under a preset each page takes the width it needs, up to the
+         // preset's; the gallery, details and the empty island keep the chosen
+         // width, and lead their row with their own way back instead of the
+@@ -1239,10 +1251,13 @@ final class NotchService: ObservableObject {
      /// The island's window and its copies on other displays, as shown.
      private var islandWindowIDs: Set<CGWindowID> {
          let panels: [NotchPanel?] = [panel] + mirrors.values.map { $0.host.panel }
@@ -654,7 +679,7 @@ index a9853c4..1ecddbb 100644
      }
  
      /// Every island window, whatever the "show in captures" preference says.
-@@ -1286,6 +1291,7 @@ final class NotchService: ObservableObject {
+@@ -1286,6 +1301,7 @@ final class NotchService: ObservableObject {
          NotchCalendarService.shared.syncWithPreferences()
          NotchNotificationService.shared.syncWithPreferences()
          NotchAudioLevelService.shared.syncWithPreferences()
@@ -662,7 +687,7 @@ index a9853c4..1ecddbb 100644
          AgentUsageService.shared.syncWithPreferences()
          followsPointer = displayPreference == .pointer || displayPreference == .all
          showsOnAllDisplays = displayPreference == .all
-@@ -1437,6 +1443,7 @@ final class NotchService: ObservableObject {
+@@ -1437,6 +1453,7 @@ final class NotchService: ObservableObject {
          awaitsTrackNotice = false
          subscriptions.removeAll()
          stopPower()
@@ -670,7 +695,7 @@ index a9853c4..1ecddbb 100644
          NotchMusicService.shared.stop()
          NotchAudioLevelService.shared.stop()
          CameraPreviewService.shared.hideEmbedded()
-@@ -5103,9 +5110,11 @@ final class NotchService: ObservableObject {
+@@ -5103,9 +5120,11 @@ final class NotchService: ObservableObject {
          guard running, !suspended else { releaseMonitor(); return }
          if fullscreenCompact {
              CameraPreviewService.shared.hideEmbedded()
@@ -684,7 +709,7 @@ index a9853c4..1ecddbb 100644
              releaseMonitor()
              return
          }
-@@ -5117,7 +5126,12 @@ final class NotchService: ObservableObject {
+@@ -5117,7 +5136,12 @@ final class NotchService: ObservableObject {
              && !showingAppPanel && !showingSections && !showingCommandBar)
              || ((!hiddenUntilHover || NotchSupport.hiddenShowsActivity())
                  && (NotchSupport.watchesMusicActivity() || NotchSupport.routes(.track))))
@@ -698,7 +723,7 @@ index a9853c4..1ecddbb 100644
          let needs = expanded && selected == .system && selectedMetric == nil && modules.contains(.system) && !showingAppPanel
              && !showingSections && !showingCommandBar
          var detailNeeds = expanded && !showingSections ? selectedMetric?.monitorNeeds ?? .none : .none
-@@ -5854,6 +5868,24 @@ extension NotchService {
+@@ -5854,6 +5878,24 @@ extension NotchService {
          window.order(.below, relativeTo: panel.windowNumber)
      }
  
@@ -723,6 +748,37 @@ index a9853c4..1ecddbb 100644
      /// The bar closed itself, and the island closes with it.
      func dismissCommandBar() {
          guard showingCommandBar else { return }
+diff --git a/Sources/Vorssaint/Services/Notch/NotchSupport.swift b/Sources/Vorssaint/Services/Notch/NotchSupport.swift
+index bb2ee2d..e4402c5 100644
+--- a/Sources/Vorssaint/Services/Notch/NotchSupport.swift
++++ b/Sources/Vorssaint/Services/Notch/NotchSupport.swift
+@@ -2304,6 +2304,10 @@ struct NotchGeometry: Equatable {
+     /// The 28-point controls a page that wraps the camera hands the row,
+     /// as the player's lyrics and queue toggles while a song plays.
+     var pageTrailingControls = 0
++    /// How many of them the page may come to hand it, song or no song. Each
++    /// side of the camera is kept wide enough for that many, so none is ever
++    /// laid out behind it and the island keeps its width when a song starts.
++    var pageTrailingCapacity = 0
+     private var allowsActivityFooter = true
+     private var minimumCompactWidth: CGFloat = 0
+     /// Narrower wings than this are dropped rather than drawn cramped.
+@@ -2380,8 +2384,13 @@ struct NotchGeometry: Equatable {
+     var headerCameraGap: CGFloat {
+         isNotched && !requiresFullWidthHeader && contentWidth >= cameraWidth + pageBandSide * 2 ? cameraWidth : 0
+     }
+-    /// What each side of the camera keeps for the page's row.
+-    var pageBandSide: CGFloat { pageTop == .wrapsCamera ? NotchLayout.musicBandSide : 100 }
++    /// What each side of the camera keeps for the page's row. The player's
++    /// is made for its lyrics and queue toggles, and a third, karaoke's,
++    /// takes a control's room more.
++    var pageBandSide: CGFloat {
++        guard pageTop == .wrapsCamera else { return 100 }
++        return NotchLayout.musicBandSide + CGFloat(max(0, pageTrailingCapacity - 2)) * NotchBand.sectionsButtonRoom
++    }
+     /// The sections button leads the row, unless the page lays out its
+     /// leading side itself, as the player does: the row then ends with it.
+     var rowShowsSectionsButton: Bool { sectionsButtonInRow && pageTop != .wrapsCamera }
 diff --git a/Sources/Vorssaint/UI/Notch/NotchMusicView.swift b/Sources/Vorssaint/UI/Notch/NotchMusicView.swift
 index f64e978..7c3abb1 100644
 --- a/Sources/Vorssaint/UI/Notch/NotchMusicView.swift
@@ -1031,6 +1087,25 @@ index acf0d83..cf3a5a3 100644
              for automatic in [false, true] {
                  defaults.set(automatic, forKey: DefaultsKey.notchShowPlayingMusic)
                  for module in [NotchModule.music, .controls] {
+diff --git a/Tests/NotchTests.swift b/Tests/NotchTests.swift
+index 87f1572..69bdc21 100644
+--- a/Tests/NotchTests.swift
++++ b/Tests/NotchTests.swift
+@@ -590,6 +590,14 @@ enum NotchTests {
+                                 && (!row.trailingSectionsButton || row.side >= need)
+                                 && (size == .custom || camera > 210 || !row.besideCamera || row.trailingSectionsButton)
+                         }
++                        // A third toggle, karaoke's, widens each side by a control's
++                        // room, or leaves the camera's row, and is never behind it.
++                        var third = leading
++                        third.pageTrailingControls = 3
++                        third.pageTrailingCapacity = 3
++                        let widened = NotchBand(geometry: third, contentWidth: third.contentWidth)
++                        playerRow = playerRow && (!widened.besideCamera || widened.side >= button * 2 + 28)
++                            && third.expandedWidth >= leading.expandedWidth
+                     } else if band.besideCamera, band.sectionsButton, floating.pageContentWidth != nil {
+                         // Each side past the button keeps what a page's row keeps
+                         // beside a camera, unless the chosen width stops the island.
 diff --git a/build.sh b/build.sh
 index 84020e6..6572eee 100755
 --- a/build.sh

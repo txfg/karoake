@@ -354,6 +354,26 @@ final class KaraokeEngineTests: XCTestCase {
 
     // MARK: Feedback
 
+    func testTheLeadRemarkNeverReadsAgainstThePitchBesideIt() {
+        // Notes landing on the song's harmony: most of them land, and the
+        // pitch is still low. The remark says why, not "on target".
+        var report = NotchKaraokeReport()
+        report.score = 32
+        report.pitch = 32
+        report.steadiness = 100
+        report.comparedWithSong = true
+        report.onNotes = 69
+        report.followsTune = 60
+        report.drowned = 40
+        XCTAssertEqual(NotchKaraokeFeedback.bullets(for: report, strings: english), [
+            "Pitch: notes do not follow the melody",
+            "Song louder than the voice at the microphone: use headphones",
+            "Held notes: steady",
+        ])
+        report.pitch = 64
+        XCTAssertEqual(NotchKaraokeFeedback.bullets(for: report, strings: english).first, "Pitch: 69% of notes on target")
+    }
+
     func testFeedbackIsShortSpecificAndStable() {
         var report = NotchKaraokeReport()
         report.score = 61

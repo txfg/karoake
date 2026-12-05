@@ -56,7 +56,9 @@ struct NotchKaraokeReport: Equatable, Codable {
     /// How far the voice sat from the notes on the whole, in cents to the
     /// nearest five, sharp positive.
     var tuning = 0
-    /// How often a sung note landed on one it was reaching for, 0 to 100.
+    /// How often a sung note landed on one it was reaching for, past how
+    /// often any note would have, 0 to 100. It moves with `pitch`, so a
+    /// remark that quotes it never reads against the score beside it.
     var onNotes = 0
     /// How far the notes moved with the song's tune, 0 to 100. Low for a
     /// voice that stays on notes the song's harmony happens to hold.
@@ -105,6 +107,12 @@ enum NotchKaraokeScoring {
     static let breath = 0.4
     /// A song this quiet puts nothing into a microphone.
     private static let silent: Float = -60
+    /// A note fitting the song this well has landed on one of its notes.
+    private static let landing: Float = 0.5
+    /// Held against the scale, a note this many cents from one has landed
+    /// on it, which a voice wandering at random does this often.
+    private static let scaleReach = 30.0
+    private static let scaleLuck = scaleReach / 50
 
     /// How one sung frame sat against the song.
     private struct Mark {
@@ -114,6 +122,9 @@ enum NotchKaraokeScoring {
         var offset: Float = 0
         /// How well wrong notes would have fitted at the same moment.
         var chance: Float = 0
+        /// How many of those wrong notes would have landed on one of the
+        /// song's all the same, 0 to 1.
+        var lucky: Float = 0
         /// How well the same note fits the song at other moments, or nil
         /// when there were none to try.
         var elsewhere: Float?
@@ -159,7 +170,13 @@ enum NotchKaraokeScoring {
         report.pitch = Int((100 * pitch).rounded())
         let offsets = pitched.compactMap { offset(of: notes[$0], mark: report.comparedWithSong ? marks[$0] : nil) }
         report.tuning = nearest(5, to: Double(percentile(offsets, 0.5)))
-        report.onNotes = Int((100 * Double(offsets.count) / Double(pitched.count)).rounded())
+        // A full mix sounds several notes at once, and the scale has one
+        // every hundred cents: a note lands by luck often, and luck is not
+        // counted.
+        let luck = min(0.9, report.comparedWithSong
+            ? pitched.reduce(0) { $0 + Double(marks[$1]?.lucky ?? 0) } / Double(pitched.count) : scaleLuck)
+        let landed = Double(offsets.count) / Double(pitched.count)
+        report.onNotes = Int((100 * max(0, (landed - luck) / (1 - luck))).rounded())
 
         // Lines. Only the ones the take reached: a song joined halfway is
         // not marked down for its first verse.
@@ -381,9 +398,12 @@ enum NotchKaraokeScoring {
         }
         // The wrong notes get the same leniency in time as the right one.
         for shift in NotchKaraokeSignal.controlShifts {
-            mark.chance += song[heard].reduce(0) { max($0, $1.fit(cents: cents + shift).value) }
+            let fit = song[heard].reduce(0) { max($0, $1.fit(cents: cents + shift).value) }
+            mark.chance += fit
+            if fit >= landing { mark.lucky += 1 }
         }
         mark.chance /= Float(NotchKaraokeSignal.controlShifts.count)
+        mark.lucky /= Float(NotchKaraokeSignal.controlShifts.count)
         var elsewhere: Float = 0
         var tried: Float = 0
         for delay in NotchKaraokeSignal.controlDelays {
@@ -452,9 +472,9 @@ enum NotchKaraokeScoring {
     private static func offset(of note: Float, mark: Mark?) -> Float? {
         guard let mark else {
             let offset = scaleOffset(note)
-            return abs(offset) <= 30 ? Float(offset) : nil
+            return abs(offset) <= scaleReach ? Float(offset) : nil
         }
-        return mark.fit >= 0.5 ? mark.offset : nil
+        return mark.fit >= landing ? mark.offset : nil
     }
 
     /// Cents from the nearest note of the scale, sharp positive.
@@ -551,7 +571,9 @@ enum NotchKaraokeFeedback {
         } else if abs(report.tuning) >= 25 {
             let format = report.tuning < 0 ? strings.feedbackFlat : strings.feedbackSharp
             remarks.append((101, String(format: format, abs(report.tuning))))
-        } else if report.followsTune < 50 {
+        } else if report.followsTune < 50 || (report.pitch ?? 100) < 50 {
+            // Notes that land while the pitch stays low are landing on the
+            // song's harmony, not on its tune.
             remarks.append((101, strings.feedbackOffTune))
         } else {
             remarks.append((101, String(format: strings.feedbackOnNotes, report.onNotes)))

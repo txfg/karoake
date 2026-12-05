@@ -10,8 +10,9 @@ the song through Vorssaint's own now-playing reader, so it works with Apple
 Music, Spotify, YouTube in a browser and anything else the island already shows.
 
 > **Status:** the listening and scoring engine is built and tested on Linux.
-> The app side (microphone, island page, floating lyrics) has been reviewed and
-> syntax-checked but **not yet compiled or run on a Mac**. See
+> The app side (microphone, island page, floating lyrics) has been reviewed,
+> and has compiled, installed and scored a first take on one Mac. Vorssaint's
+> own test suite has not been run with it yet. See
 > [What is verified](#what-is-verified).
 
 ## Try it
@@ -93,6 +94,13 @@ result says so: that can tell flat from sharp, not a wrong note from a right one
 - **A score after the player has quit.** The full result lives on the music
   page, which Vorssaint shows only while something is playing. If the player
   quits as the song ends, only the short score under the island is seen.
+- **Words for a music video.** Vorssaint finds timed lyrics by title, artist
+  and length, and takes them only when the length matches the recording within
+  two seconds. A video with an intro or an ending is a different length from
+  the album track, so it often has no words, and then lines and timing are not
+  scored: pitch and steadiness still are.
+- **Speakers.** With the song playing out loud the microphone hears it too.
+  What the song drowns is left out, and the report says to use headphones.
 - **Calibration.** The numbers come from synthetic singers and songs. They have
   not been tuned against recordings of real people yet.
 
@@ -141,13 +149,14 @@ agreed to online lookup, on the lyrics page or on karaoke's own.
 
 | | |
 |---|---|
-| Engine and take logic, 36 tests on synthetic singers and songs (`swift test`) | passing on Linux, Swift 6.0.3 |
+| Engine and take logic, 37 tests on synthetic singers and songs (`swift test`) | passing on Linux, Swift 6.0.3 |
 | Patch applies cleanly to the pinned commit | checked |
 | Vorssaint's test source generator still runs with the new tests | checked |
 | Every changed or new Swift file parses | checked |
 | Two rounds of independent review (compile, scoring, lifecycle, performance, fit) | findings fixed or listed above |
-| The app compiles, and Vorssaint's own test suite passes with karaoke in it | **not yet**: needs a Mac. `.github/workflows` here runs it on one once pushed |
-| Microphone, system audio and permissions on a real Mac | **not yet** |
+| The app compiles, signs, installs and runs with karaoke in it (`./build.sh --dev --install`) | done once, on an Apple Silicon Mac with the macOS 26 SDK |
+| Vorssaint's own test suite passes with karaoke in it | **not yet**: `.github/workflows` here runs it on a Mac once pushed |
+| Microphone, system audio and a scored take on a real Mac | one take, a YouTube video through the speakers: it started, listened and scored |
 | The floating lyrics beside Mission Control, Spaces and screen sharing | **not yet** |
 | Scores against real singers and real songs | **not yet**: synthetic audio only |
 
