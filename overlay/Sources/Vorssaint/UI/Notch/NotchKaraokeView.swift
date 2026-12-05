@@ -19,9 +19,9 @@ struct NotchKaraokeView: View {
             // A take that began by itself shows nothing until it is sung:
             // the last result stays, or the invitation to sing, which is
             // also where a press that began nothing says why.
-            if service.isSinging, service.engaged {
+            if service.scoring || (service.isSinging && service.engaged) {
                 singing
-            } else if let result = service.result, service.trouble == nil {
+            } else if let result = service.result, service.trouble == nil, permissions.microphone != .denied {
                 NotchKaraokeResultView(result: result, best: service.best, again: service.start, close: close)
             } else {
                 if permissions.microphone == .denied {
