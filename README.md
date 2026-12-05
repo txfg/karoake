@@ -28,7 +28,9 @@ cd work/vorssaint-utils && ./build.sh --dev --install
 
 That builds Vorssaint's separate Developer variant with karaoke in it. Then:
 
-1. Settings → Features → install **Karaoke**. Installing it turns on its switch
+1. Settings → Features → install **Dynamic Island** if it is not there yet (a
+   fresh Developer build starts with only a few essentials, and the island's
+   own switch stays greyed out until it is installed), then install **Karaoke**. Installing it turns on its switch
    (*Sing along for a score*, in the island's music settings). Nothing listens
    until you press Start.
 2. For floating lyrics, turn on **Lyrics** and its online lookup in the same
