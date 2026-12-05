@@ -69,8 +69,10 @@ struct NotchKaraokeView: View {
 
     private func singing(pictured: Bool) -> some View {
         VStack(spacing: 10) {
+            // Beside the picture the words keep one height, a verse over the
+            // next, so that the picture does not come and go with them.
             NotchKaraokeLyrics(missing: NotchLyricsSupport.isEnabled() ? text.noLyrics : text.lyricsOff)
-                .frame(maxWidth: .infinity, maxHeight: pictured ? nil : .infinity)
+                .frame(maxWidth: .infinity, minHeight: pictured ? 54 : nil, maxHeight: pictured ? nil : .infinity)
             if pictured {
                 NotchKaraokeLaneView(meter: service.meter)
                     .frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity)
@@ -160,16 +162,18 @@ private struct NotchKaraokeMeterView: View {
 /// them, white while it is on one of them. The newest moment is at the right
 /// edge. The song is only known as it plays, so nothing is drawn ahead of it.
 private struct NotchKaraokeLaneView: View {
-    /// Read as it is drawn, and not observed: the timeline is its clock.
-    let meter: NotchKaraokeMeter
+    /// Watched for whether the take is being heard. The picture itself is
+    /// read as it is drawn, on the timeline's clock, which stops with the song.
+    @ObservedObject var meter: NotchKaraokeMeter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: reduceMotion ? 0.25 : 1.0 / 30)) { timeline in
+        TimelineView(.animation(minimumInterval: reduceMotion ? 0.25 : 1.0 / 30, paused: !meter.moving)) { timeline in
             Canvas { context, size in
                 // Named so that each tick of the timeline draws again.
                 _ = timeline.date
-                Self.draw(meter.trace, at: ProcessInfo.processInfo.systemUptime, in: &context, size: size)
+                Self.draw(meter.trace, at: meter.moving ? ProcessInfo.processInfo.systemUptime : meter.heardAt,
+                          in: &context, size: size)
             }
         }
         .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))

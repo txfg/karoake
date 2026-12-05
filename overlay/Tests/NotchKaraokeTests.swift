@@ -251,21 +251,31 @@ enum NotchKaraokeTests {
 
         var memory = NotchLyricsMemory()
         memory.select(video)
-        guard let borrowed, memory.replace(borrowed.lyrics, for: video, reach: NotchLyricsMemory.ownReach + borrowed.slack) else {
+        let reach = NotchLyricsMemory.ownReach + NotchKaraokeSupport.videoSlack
+        guard let borrowed, memory.replace(borrowed.lyrics, for: video, reach: reach) else {
             return suite.expect(false, "borrowed words are kept for the video")
         }
-        suite.expect(memory.borrowed && !memory.fitted && memory.reach == 33 && memory.offset == 0,
+        suite.expect(memory.borrowed && !memory.fitted && memory.reach == reach && memory.offset == 0,
                      "borrowed words keep no time of their own until they are lined up")
+        memory.adjustOffset(by: 0.25)
+        suite.expect(memory.offset == 0.25 && !memory.fitted, "and a nudge does not line them up")
         memory.align(line: 0, at: 30.1)
         suite.expect(memory.offset == 18 && memory.fitted, "the line pointed at is put where it was heard")
         memory.align(line: 0, at: 500)
         memory.align(line: 9, at: 30)
-        suite.expect(memory.offset == 33, "no further than the two lengths differ, and a line that is not there moves nothing")
+        suite.expect(memory.offset == 18 && memory.fitted,
+                     "a line further off than a video is from its song, or one that is not there, moves nothing")
+        memory.adjustOffset(by: -0.5)
+        suite.expect(memory.offset == 17.5 && memory.fitted, "lined up, they are nudged from there")
+        memory.resetOffset()
+        suite.expect(memory.offset == 0 && !memory.fitted, "and put back, they are to be lined up again")
         var own = NotchLyricsMemory()
         own.select(video)
         _ = own.replace(borrowed.lyrics, for: video)
         own.adjustOffset(by: 25)
         suite.expect(!own.borrowed && own.fitted && own.offset == 10, "a recording's own words move as far as they always have")
+        own.resetOffset()
+        suite.expect(own.fitted && own.offset == 0, "and are in line wherever they are put")
         memory.select(song)
         suite.expect(!memory.borrowed && memory.fitted && memory.offset == 0 && memory.lyrics == nil,
                      "and the next recording starts over")

@@ -15,12 +15,18 @@ final class NotchKaraokeMeter: ObservableObject {
     /// How far it sits from that note, in cents to the nearest five, sharp
     /// positive.
     @Published fileprivate(set) var lean = 0.0
+    /// The take is being heard, so its picture is moving.
+    @Published fileprivate(set) var moving = false
     /// The last few seconds, which the page reads as it draws them. Not
     /// published: the picture is redrawn on its own clock.
     fileprivate(set) var trace = NotchKaraokeTrace()
+    /// When the take was last heard, which is where a picture at rest stays.
+    fileprivate(set) var heardAt = 0.0
 
     fileprivate func hear(_ glimpse: NotchKaraokeGlimpse, at time: Double) {
         trace.add(glimpse)
+        heardAt = time
+        if !moving { moving = true }
         let latest = trace.latest(at: time)
         let lean = latest.map { (Double($0.lean) / 5).rounded() * 5 } ?? 0
         if voiced != (latest != nil) { voiced = latest != nil }
@@ -30,6 +36,7 @@ final class NotchKaraokeMeter: ObservableObject {
 
     /// Nothing is being heard: a pause, or no take at all.
     fileprivate func rest(forgetting: Bool = false) {
+        if moving { moving = false }
         if voiced { voiced = false }
         if on { on = false }
         if lean != 0 { lean = 0 }
@@ -100,6 +107,7 @@ final class NotchKaraokeService: ObservableObject {
             return
         }
         wordsWatch = nil
+        NotchLyricsService.shared.dropBorrowed()
         cancel()
         if phase != .idle { phase = .idle }
         if result != nil { result = nil }
@@ -204,7 +212,9 @@ final class NotchKaraokeService: ObservableObject {
         let recorder = NotchKaraokeRecorder(clock: NotchKaraokeSupport.clock(for: playback))
         recorder.onHeard = { [weak self] glimpse in
             // A voice heard just before a pause is not shown through it.
-            guard let self, self.take == current, self.meterWatched, self.clock.playing else { return }
+            // Nor is one that was still on its way when the take was let go.
+            guard let self, self.take == current, self.recorder != nil, self.meterWatched,
+                  self.clock.playing else { return }
             self.meter.hear(glimpse, at: ProcessInfo.processInfo.systemUptime)
         }
         recorder.onEnded = { [weak self] in

@@ -610,7 +610,7 @@ index 7d920fb..d82e7f6 100644
          return true
      }
 diff --git a/Sources/Vorssaint/Services/Notch/NotchLyricsService.swift b/Sources/Vorssaint/Services/Notch/NotchLyricsService.swift
-index 43fdc59..e75e3f4 100644
+index 43fdc59..c53cc69 100644
 --- a/Sources/Vorssaint/Services/Notch/NotchLyricsService.swift
 +++ b/Sources/Vorssaint/Services/Notch/NotchLyricsService.swift
 @@ -12,6 +12,13 @@ final class NotchLyricsService: ObservableObject {
@@ -621,13 +621,13 @@ index 43fdc59..e75e3f4 100644
 +    /// lined them up with this one yet.
 +    var borrowed: Bool { memory.borrowed }
 +    var fitted: Bool { memory.fitted }
-+    /// The recording karaoke last looked for as a video and had an answer
-+    /// about. It is not looked for again until another has been.
-+    private var videoAttempt: NotchMusicIdentity?
++    /// The recording karaoke last looked for as a video and found nothing
++    /// for, kept as long as the lookup keeps its own such answer.
++    private var videoAttempt: (track: NotchMusicIdentity, failed: Bool, expires: Date)?
      private var track: NotchMusicIdentity? { memory.track }
      private var session: URLSession?
      private var generation = UUID()
-@@ -71,6 +78,51 @@ final class NotchLyricsService: ObservableObject {
+@@ -71,6 +78,66 @@ final class NotchLyricsService: ObservableObject {
  
      func adjustOffset(by amount: Double) { memory.adjustOffset(by: amount) }
      func resetOffset() { memory.resetOffset() }
@@ -638,11 +638,15 @@ index 43fdc59..e75e3f4 100644
 +    /// outside, once the lookup has settled, so the lookup itself is as it
 +    /// was. The same catalog is asked, under the same consent, at most twice.
 +    func lookUpVideo() {
-+        guard state == .unavailable, visible, lyrics == nil, let track, videoAttempt != track,
++        guard state == .unavailable, visible, lyrics == nil, let track,
 +              NotchKaraokeSupport.isEnabled(), NotchLyricsSupport.onlineEnabled(),
 +              let song = NotchLyricsSupport.videoSong(of: track) else { return }
++        if let attempt = videoAttempt, attempt.track == track, attempt.expires > Date() {
++            if attempt.failed { state = .failed }
++            return
++        }
 +        let urls = Array(NotchLyricsSupport.searchURLs(for: song).prefix(2))
-+        guard !urls.isEmpty else { videoAttempt = track; return }
++        guard !urls.isEmpty else { return }
 +        state = .loading
 +        searchVideo(track, as: song, urls: urls, found: nil, failed: false, generation: generation)
 +    }
@@ -650,19 +654,21 @@ index 43fdc59..e75e3f4 100644
 +    private func searchVideo(_ track: NotchMusicIdentity, as song: NotchMusicIdentity, urls: [URL],
 +                             found: (lyrics: NotchLyrics, slack: Double)?, failed: Bool, generation requested: UUID) {
 +        guard acceptsResult(for: track, generation: requested) else { return }
++        // Karaoke switched off on the way is asked for nothing more.
++        guard NotchKaraokeSupport.isEnabled() else { state = .unavailable; return }
 +        guard found == nil, let url = urls.first else {
-+            // Words of another length are the listener's to line up, within
-+            // what the two lengths differ by.
++            // Words of another length are the listener's to line up, as far
++            // as a video may differ from its song.
 +            if let found, memory.replace(found.lyrics, for: track, reach: found.slack > 0
-+                                         ? NotchLyricsMemory.ownReach + found.slack : NotchLyricsMemory.ownReach) {
-+                videoAttempt = track
++                                         ? NotchLyricsMemory.ownReach + NotchKaraokeSupport.videoSlack
++                                         : NotchLyricsMemory.ownReach) {
++                videoAttempt = nil
 +                state = .ready
-+            } else if failed {
-+                // Not an answer: Retry, or the page coming back, asks again.
-+                state = .failed
 +            } else {
-+                videoAttempt = track
-+                state = .unavailable
++                // Nothing, or no answer: remembered as the lookup remembers
++                // its own, so that a page opened again does not ask at once.
++                videoAttempt = (track, failed, Date().addingTimeInterval(failed ? 15 : 60))
++                state = failed ? .failed : .unavailable
 +            }
 +            return
 +        }
@@ -676,23 +682,32 @@ index 43fdc59..e75e3f4 100644
 +            }
 +        }
 +    }
++
++    /// Karaoke was switched off: the words it borrowed go with it.
++    func dropBorrowed() {
++        guard borrowed, let track else { return }
++        cancel()
++        memory.replace(nil, for: track)
++        videoAttempt = nil
++        state = visible ? .unavailable : .idle
++    }
  
      func hide() {
          cancel()
 diff --git a/Sources/Vorssaint/Services/Notch/NotchLyricsSupport.swift b/Sources/Vorssaint/Services/Notch/NotchLyricsSupport.swift
-index 57ddaac..2d7dc7b 100644
+index 57ddaac..49ceabe 100644
 --- a/Sources/Vorssaint/Services/Notch/NotchLyricsSupport.swift
 +++ b/Sources/Vorssaint/Services/Notch/NotchLyricsSupport.swift
-@@ -77,24 +77,47 @@ struct NotchLyricsMemory {
+@@ -77,27 +77,52 @@ struct NotchLyricsMemory {
      private(set) var track: NotchMusicIdentity?
      private(set) var lyrics: NotchLyrics?
      private(set) var offset = 0.0
 +    /// How far the listener may move the lyrics, in seconds. A recording's
 +    /// own are never far off. Words borrowed from another cut of the song,
-+    /// as karaoke borrows the album's for a video, can be: by as much as the
-+    /// two differ in length.
++    /// as karaoke borrows the album's for a video, can be.
 +    private(set) var reach = NotchLyricsMemory.ownReach
-+    /// Borrowed words keep no time until the listener has lined them up.
++    /// Borrowed words keep no time until the listener has lined them up,
++    /// by pointing at a line. Nudging them is not that.
 +    private(set) var fitted = true
 +    static let ownReach = 10.0
 +    var borrowed: Bool { reach > Self.ownReach }
@@ -721,20 +736,26 @@ index 57ddaac..2d7dc7b 100644
          guard track != nil, amount.isFinite else { return }
 -        offset = min(10, max(-10, ((offset + amount) * 4).rounded() / 4))
 +        offset = min(reach, max(-reach, ((offset + amount) * 4).rounded() / 4))
+     }
+ 
+-    mutating func resetOffset() { offset = 0 }
++    /// Puts the line at `index` where the song is now: the listener heard it
++    /// start and said so. A line further off than the words may move was
++    /// not the one, and moves nothing.
++    mutating func align(line index: Int, at position: Double) {
++        guard let lyrics, lyrics.lines.indices.contains(index), position.isFinite else { return }
++        let wanted = ((position - lyrics.lines[index].time) * 4).rounded() / 4
++        guard abs(wanted) <= reach else { return }
++        offset = wanted
 +        fitted = true
 +    }
 +
-+    /// Puts the line at `index` where the song is now: the listener heard it
-+    /// start and said so.
-+    mutating func align(line index: Int, at position: Double) {
-+        guard let lyrics, lyrics.lines.indices.contains(index), position.isFinite else { return }
-+        offset = min(reach, max(-reach, ((position - lyrics.lines[index].time) * 4).rounded() / 4))
-+        fitted = true
-     }
++    mutating func resetOffset() { offset = 0; fitted = !borrowed }
+     mutating func clear() { self = Self() }
+ }
  
-     mutating func resetOffset() { offset = 0 }
 diff --git a/Sources/Vorssaint/Services/Notch/NotchService.swift b/Sources/Vorssaint/Services/Notch/NotchService.swift
-index a9853c4..41a250e 100644
+index a9853c4..e7b6d52 100644
 --- a/Sources/Vorssaint/Services/Notch/NotchService.swift
 +++ b/Sources/Vorssaint/Services/Notch/NotchService.swift
 @@ -925,6 +925,7 @@ final class NotchService: ObservableObject {
@@ -811,15 +832,16 @@ index a9853c4..41a250e 100644
          AgentUsageService.shared.syncWithPreferences()
          followsPointer = displayPreference == .pointer || displayPreference == .all
          showsOnAllDisplays = displayPreference == .all
-@@ -1437,6 +1453,7 @@ final class NotchService: ObservableObject {
-         awaitsTrackNotice = false
-         subscriptions.removeAll()
-         stopPower()
+@@ -1374,6 +1390,8 @@ final class NotchService: ObservableObject {
+         preferenceSyncWork?.cancel(); preferenceSyncWork = nil
+         hotkey.unregister()
+         if shortcutRegistrationFailed { shortcutRegistrationFailed = false }
++        // A take is scored against its words, so it ends before they go.
 +        NotchKaraokeService.shared.islandLeft()
-         NotchMusicService.shared.stop()
-         NotchAudioLevelService.shared.stop()
-         CameraPreviewService.shared.hideEmbedded()
-@@ -5103,9 +5120,11 @@ final class NotchService: ObservableObject {
+         NotchLyricsService.shared.stop()
+         NotchFileToolsService.shared.stop()
+         AgentUsageService.shared.stop()
+@@ -5103,9 +5121,11 @@ final class NotchService: ObservableObject {
          guard running, !suspended else { releaseMonitor(); return }
          if fullscreenCompact {
              CameraPreviewService.shared.hideEmbedded()
@@ -833,7 +855,7 @@ index a9853c4..41a250e 100644
              releaseMonitor()
              return
          }
-@@ -5117,7 +5136,12 @@ final class NotchService: ObservableObject {
+@@ -5117,7 +5137,12 @@ final class NotchService: ObservableObject {
              && !showingAppPanel && !showingSections && !showingCommandBar)
              || ((!hiddenUntilHover || NotchSupport.hiddenShowsActivity())
                  && (NotchSupport.watchesMusicActivity() || NotchSupport.routes(.track))))
@@ -847,7 +869,7 @@ index a9853c4..41a250e 100644
          let needs = expanded && selected == .system && selectedMetric == nil && modules.contains(.system) && !showingAppPanel
              && !showingSections && !showingCommandBar
          var detailNeeds = expanded && !showingSections ? selectedMetric?.monitorNeeds ?? .none : .none
-@@ -5854,6 +5878,24 @@ extension NotchService {
+@@ -5854,6 +5879,24 @@ extension NotchService {
          window.order(.below, relativeTo: panel.windowNumber)
      }
  
@@ -904,7 +926,7 @@ index bb2ee2d..e4402c5 100644
      /// leading side itself, as the player does: the row then ends with it.
      var rowShowsSectionsButton: Bool { sectionsButtonInRow && pageTop != .wrapsCamera }
 diff --git a/Sources/Vorssaint/UI/Notch/NotchLyricsView.swift b/Sources/Vorssaint/UI/Notch/NotchLyricsView.swift
-index 2df8e8c..2ec0e98 100644
+index 2df8e8c..fe12c2f 100644
 --- a/Sources/Vorssaint/UI/Notch/NotchLyricsView.swift
 +++ b/Sources/Vorssaint/UI/Notch/NotchLyricsView.swift
 @@ -21,6 +21,13 @@ struct NotchLyricsView: View {
@@ -921,7 +943,24 @@ index 2df8e8c..2ec0e98 100644
                      synced(lyrics)
                      // Importing is a one-off; it shares the timing row as an
                      // icon instead of a row of its own under the verses.
-@@ -131,6 +138,12 @@ struct NotchLyricsView: View {
+@@ -115,11 +122,14 @@ struct NotchLyricsView: View {
+ 
+     private func synced(_ lyrics: NotchLyrics) -> some View {
+         TimelineView(.explicit(lyrics.changeDates(for: playback, offset: service.offset, from: .now))) { context in
+-            let active = lyrics.activeIndex(at: playback.position(at: context.date), offset: service.offset)
++            // Borrowed words follow nothing until they are lined up: no
++            // line is lit, and the page stays where the listener scrolls it.
++            let unfitted = service.borrowed && !service.fitted
++            let active = unfitted ? nil : lyrics.activeIndex(at: playback.position(at: context.date), offset: service.offset)
+             ScrollViewReader { proxy in
+                 ScrollView {
+                     LazyVStack(alignment: .leading, spacing: 12) {
+-                        if active == nil {
++                        if active == nil, !unfitted {
+                             Text(text.waiting).font(.caption).foregroundStyle(.secondary).id("start")
+                         }
+                         // Every verse keeps one size, so the lines never
+@@ -131,6 +141,12 @@ struct NotchLyricsView: View {
                                  .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: index == active)
                                  .frame(maxWidth: .infinity, alignment: .leading)
                                  .fixedSize(horizontal: false, vertical: true)
