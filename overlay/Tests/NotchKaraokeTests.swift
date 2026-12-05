@@ -331,6 +331,21 @@ enum NotchKaraokeTests {
         quiet.hear([NotchKaraokeTrace.Point(time: 0, note: 60, lean: 0, on: true)])
         quiet.rest()
         suite.expect(quiet.tally.judged == 0 && !quiet.tally.landed, "a scrap of sound is nobody's singing")
+        // Somebody is singing along once two stretches have landed on the
+        // song's own notes. Notes held against the scale never say so.
+        func held(_ count: Int, sure: Bool) -> [NotchKaraokeTrace.Point] {
+            (0..<count).map { NotchKaraokeTrace.Point(time: Double($0) / 30, note: 60, lean: 5, on: true, sure: sure) }
+        }
+        var joining = NotchKaraokeJudge()
+        joining.hear(held(NotchKaraokeJudge.stretch, sure: true))
+        suite.expect(joining.tally.followed == 1 && !joining.tally.landed && joining.tally.points == 100,
+                     "one stretch on the song's notes can be the song in the room")
+        joining.hear(held(NotchKaraokeJudge.stretch, sure: true))
+        suite.expect(joining.tally.landed, "and a second one is a voice singing along")
+        var unsure = NotchKaraokeJudge()
+        unsure.hear(held(6 * NotchKaraokeJudge.stretch, sure: false))
+        suite.expect(unsure.tally.count(of: .perfect) == 6 && unsure.tally.followed == 0 && !unsure.tally.landed,
+                     "notes held against the scale count for points and bring out no words")
 
         suite.expect(run.total(score: 100) == run.points * 2 && run.total(score: 0) == run.points
                      && run.total(score: nil) == 0 && run.total(score: 50) % 10 == 0,

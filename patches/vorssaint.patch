@@ -12,7 +12,7 @@ index c6ff5f7..d73c25e 100644
  - **Command Bar.** Search apps, windows, files, clipboard history, snippets and app menu commands from one field. Calculate, convert units, find emoji or run saved scripts.
  - **Quick panel.** Open a floating palette of favorite tools with ⌃⌘V.
 diff --git a/Resources/Info.plist b/Resources/Info.plist
-index 5c473b3..33c7b3d 100644
+index 5c473b3..6ac4c4d 100644
 --- a/Resources/Info.plist
 +++ b/Resources/Info.plist
 @@ -66,11 +66,11 @@
@@ -25,12 +25,12 @@ index 5c473b3..33c7b3d 100644
  	<string>Vorssaint uses Bluetooth only to read the battery level of connected peripherals. Nothing leaves your Mac.</string>
  	<key>NSMicrophoneUsageDescription</key>
 -	<string>Vorssaint records your microphone only when you turn it on for a screen recording. The audio stays on your Mac unless you choose to create a temporary link.</string>
-+	<string>Vorssaint uses your microphone only when you turn it on for a screen recording or sing karaoke. The audio stays on your Mac unless you choose to create a temporary link.</string>
++	<string>Vorssaint uses your microphone only when you turn it on for a screen recording or for karaoke. The audio stays on your Mac unless you choose to create a temporary link.</string>
  	<key>NSCalendarsFullAccessUsageDescription</key>
  	<string>Show your upcoming appointments in the notch. Calendar events stay on this Mac.</string>
  	<key>NSCameraUsageDescription</key>
 diff --git a/Resources/de.lproj/InfoPlist.strings b/Resources/de.lproj/InfoPlist.strings
-index fb587d9..7df65ee 100644
+index fb587d9..5905b04 100644
 --- a/Resources/de.lproj/InfoPlist.strings
 +++ b/Resources/de.lproj/InfoPlist.strings
 @@ -2,13 +2,13 @@
@@ -45,12 +45,12 @@ index fb587d9..7df65ee 100644
  
  /* macOS Microphone permission prompt. */
 -"NSMicrophoneUsageDescription" = "Vorssaint nimmt dein Mikrofon nur auf, wenn du es für eine Bildschirmaufnahme einschaltest. Der Ton bleibt auf deinem Mac, außer du erstellst einen temporären Link.";
-+"NSMicrophoneUsageDescription" = "Vorssaint verwendet dein Mikrofon nur, wenn du es für eine Bildschirmaufnahme einschaltest oder Karaoke singst. Der Ton bleibt auf deinem Mac, außer du erstellst einen temporären Link.";
++"NSMicrophoneUsageDescription" = "Vorssaint verwendet dein Mikrofon nur, wenn du es für eine Bildschirmaufnahme oder für Karaoke einschaltest. Der Ton bleibt auf deinem Mac, außer du erstellst einen temporären Link.";
  
  /* macOS Camera permission prompt. */
  "NSCameraUsageDescription" = "Vorssaint zeigt deine Kamera nur im Vorschaufenster, das du öffnest, damit du vor einem Anruf prüfen kannst, wie du aussiehst. Es wird nichts aufgezeichnet und nichts verlässt deinen Mac.";
 diff --git a/Resources/es.lproj/InfoPlist.strings b/Resources/es.lproj/InfoPlist.strings
-index 318faae..d9f3edb 100644
+index 318faae..b18f800 100644
 --- a/Resources/es.lproj/InfoPlist.strings
 +++ b/Resources/es.lproj/InfoPlist.strings
 @@ -2,13 +2,13 @@
@@ -65,12 +65,12 @@ index 318faae..d9f3edb 100644
  
  /* macOS Microphone permission prompt. */
 -"NSMicrophoneUsageDescription" = "Vorssaint graba tu micrófono solo cuando lo activas para una grabación de pantalla. El audio se queda en tu Mac salvo que elijas crear un enlace temporal.";
-+"NSMicrophoneUsageDescription" = "Vorssaint usa tu micrófono solo cuando lo activas para una grabación de pantalla o cantas en el karaoke. El audio se queda en tu Mac salvo que elijas crear un enlace temporal.";
++"NSMicrophoneUsageDescription" = "Vorssaint usa tu micrófono solo cuando lo activas para una grabación de pantalla o para el karaoke. El audio se queda en tu Mac salvo que elijas crear un enlace temporal.";
  
  /* macOS Camera permission prompt. */
  "NSCameraUsageDescription" = "Vorssaint muestra tu cámara solo en la ventana de vista previa que abres, para que compruebes cómo te ves antes de una llamada. No se graba nada ni nada sale de tu Mac.";
 diff --git a/Resources/fr.lproj/InfoPlist.strings b/Resources/fr.lproj/InfoPlist.strings
-index eb836de..4261ee2 100644
+index eb836de..ad37013 100644
 --- a/Resources/fr.lproj/InfoPlist.strings
 +++ b/Resources/fr.lproj/InfoPlist.strings
 @@ -2,13 +2,13 @@
@@ -85,12 +85,12 @@ index eb836de..4261ee2 100644
  
  /* macOS Microphone permission prompt. */
 -"NSMicrophoneUsageDescription" = "Vorssaint enregistre votre micro uniquement quand vous l’activez pour un enregistrement d’écran. Le son reste sur votre Mac, sauf si vous créez un lien temporaire.";
-+"NSMicrophoneUsageDescription" = "Vorssaint utilise votre micro uniquement quand vous l’activez pour un enregistrement d’écran ou chantez en karaoké. Le son reste sur votre Mac, sauf si vous créez un lien temporaire.";
++"NSMicrophoneUsageDescription" = "Vorssaint utilise votre micro uniquement quand vous l’activez pour un enregistrement d’écran ou pour le karaoké. Le son reste sur votre Mac, sauf si vous créez un lien temporaire.";
  
  /* macOS Camera permission prompt. */
  "NSCameraUsageDescription" = "Vorssaint affiche votre caméra uniquement dans la fenêtre d'aperçu que vous ouvrez, pour vérifier votre apparence avant un appel. Rien n'est enregistré et rien ne quitte votre Mac.";
 diff --git a/Resources/it.lproj/InfoPlist.strings b/Resources/it.lproj/InfoPlist.strings
-index 25addf9..3fcfdd5 100644
+index 25addf9..bed1d5a 100644
 --- a/Resources/it.lproj/InfoPlist.strings
 +++ b/Resources/it.lproj/InfoPlist.strings
 @@ -2,13 +2,13 @@
@@ -105,12 +105,12 @@ index 25addf9..3fcfdd5 100644
  
  /* macOS Microphone permission prompt. */
 -"NSMicrophoneUsageDescription" = "Vorssaint registra il microfono solo quando lo attivi per una registrazione dello schermo. L’audio resta sul tuo Mac, a meno che tu scelga di creare un link temporaneo.";
-+"NSMicrophoneUsageDescription" = "Vorssaint usa il microfono solo quando lo attivi per una registrazione dello schermo o canti al karaoke. L’audio resta sul tuo Mac, a meno che tu scelga di creare un link temporaneo.";
++"NSMicrophoneUsageDescription" = "Vorssaint usa il microfono solo quando lo attivi per una registrazione dello schermo o per il karaoke. L’audio resta sul tuo Mac, a meno che tu scelga di creare un link temporaneo.";
  
  /* macOS Camera permission prompt. */
  "NSCameraUsageDescription" = "Vorssaint mostra la fotocamera solo nella finestra di anteprima che apri, così puoi controllare il tuo aspetto prima di una chiamata. Nulla viene registrato e nulla lascia il tuo Mac.";
 diff --git a/Resources/ja.lproj/InfoPlist.strings b/Resources/ja.lproj/InfoPlist.strings
-index 0c9febb..b71c0bd 100644
+index 0c9febb..a6458df 100644
 --- a/Resources/ja.lproj/InfoPlist.strings
 +++ b/Resources/ja.lproj/InfoPlist.strings
 @@ -2,13 +2,13 @@
@@ -125,12 +125,12 @@ index 0c9febb..b71c0bd 100644
  
  /* macOS Microphone permission prompt. */
 -"NSMicrophoneUsageDescription" = "Vorssaintは、画面収録でマイクをオンにしたときだけ音声を収録します。一時リンクを作成しない限り、音声はMac上に保存されます。";
-+"NSMicrophoneUsageDescription" = "Vorssaintは、画面収録でマイクをオンにしたときとカラオケで歌うときだけマイクを使用します。一時リンクを作成しない限り、音声はMac上に保存されます。";
++"NSMicrophoneUsageDescription" = "Vorssaintは、画面収録またはカラオケでマイクをオンにしたときだけマイクを使用します。一時リンクを作成しない限り、音声はMac上に保存されます。";
  
  /* macOS Camera permission prompt. */
  "NSCameraUsageDescription" = "Vorssaintは、開いたプレビューウインドウにのみカメラを表示し、通話前に自分の映りを確認できるようにします。何も録画されず、Macの外に送信されることもありません。";
 diff --git a/Resources/ko.lproj/InfoPlist.strings b/Resources/ko.lproj/InfoPlist.strings
-index 574833e..0982d29 100644
+index 574833e..63b5dfc 100644
 --- a/Resources/ko.lproj/InfoPlist.strings
 +++ b/Resources/ko.lproj/InfoPlist.strings
 @@ -2,13 +2,13 @@
@@ -145,12 +145,12 @@ index 574833e..0982d29 100644
  
  /* macOS Microphone permission prompt. */
 -"NSMicrophoneUsageDescription" = "Vorssaint는 화면 녹화에서 마이크를 켠 경우에만 음성을 녹음합니다. 임시 링크를 만들지 않는 한 오디오는 Mac에만 보관됩니다.";
-+"NSMicrophoneUsageDescription" = "Vorssaint는 화면 녹화에서 마이크를 켜거나 노래방에서 노래할 때에만 마이크를 사용합니다. 임시 링크를 만들지 않는 한 오디오는 Mac에만 보관됩니다.";
++"NSMicrophoneUsageDescription" = "Vorssaint는 화면 녹화나 노래방에서 마이크를 켤 때에만 마이크를 사용합니다. 임시 링크를 만들지 않는 한 오디오는 Mac에만 보관됩니다.";
  
  /* macOS Camera permission prompt. */
  "NSCameraUsageDescription" = "Vorssaint는 사용자가 연 미리보기 윈도우에만 카메라를 표시하여 통화 전에 모습을 확인할 수 있도록 합니다. 아무것도 녹화되지 않으며 Mac 밖으로 전송되지 않습니다.";
 diff --git a/Resources/pt-BR.lproj/InfoPlist.strings b/Resources/pt-BR.lproj/InfoPlist.strings
-index 55ff619..25af2ca 100644
+index 55ff619..2b8be63 100644
 --- a/Resources/pt-BR.lproj/InfoPlist.strings
 +++ b/Resources/pt-BR.lproj/InfoPlist.strings
 @@ -2,13 +2,13 @@
@@ -165,12 +165,12 @@ index 55ff619..25af2ca 100644
  
  /* macOS Microphone permission prompt. */
 -"NSMicrophoneUsageDescription" = "O Vorssaint grava seu microfone apenas quando você o ativa em uma gravação de tela. O áudio fica no seu Mac, a menos que você escolha criar um link temporário.";
-+"NSMicrophoneUsageDescription" = "O Vorssaint usa seu microfone apenas quando você o ativa em uma gravação de tela ou canta no karaokê. O áudio fica no seu Mac, a menos que você escolha criar um link temporário.";
++"NSMicrophoneUsageDescription" = "O Vorssaint usa seu microfone apenas quando você o ativa em uma gravação de tela ou no karaokê. O áudio fica no seu Mac, a menos que você escolha criar um link temporário.";
  
  /* macOS Camera permission prompt. */
  "NSCameraUsageDescription" = "O Vorssaint mostra sua câmera apenas na janela de prévia que você abre, para conferir como você está antes de uma chamada. Nada é gravado nem sai do seu Mac.";
 diff --git a/Resources/ru.lproj/InfoPlist.strings b/Resources/ru.lproj/InfoPlist.strings
-index a67f238..4d8d801 100644
+index a67f238..abacfed 100644
 --- a/Resources/ru.lproj/InfoPlist.strings
 +++ b/Resources/ru.lproj/InfoPlist.strings
 @@ -2,13 +2,13 @@
@@ -185,12 +185,12 @@ index a67f238..4d8d801 100644
  
  /* macOS Microphone permission prompt. */
 -"NSMicrophoneUsageDescription" = "Vorssaint записывает микрофон, только когда вы включаете его для записи экрана. Звук остаётся на вашем Mac, если только вы не создадите временную ссылку.";
-+"NSMicrophoneUsageDescription" = "Vorssaint использует микрофон, только когда вы включаете его для записи экрана или поёте караоке. Звук остаётся на вашем Mac, если только вы не создадите временную ссылку.";
++"NSMicrophoneUsageDescription" = "Vorssaint использует микрофон, только когда вы включаете его для записи экрана или караоке. Звук остаётся на вашем Mac, если только вы не создадите временную ссылку.";
  
  /* macOS Camera permission prompt. */
  "NSCameraUsageDescription" = "Vorssaint показывает вашу камеру только в открытом вами окне предпросмотра, чтобы вы могли проверить, как выглядите перед звонком. Ничего не записывается и не покидает ваш Mac.";
 diff --git a/Resources/sk.lproj/InfoPlist.strings b/Resources/sk.lproj/InfoPlist.strings
-index e3fc27a..7baa22f 100644
+index e3fc27a..303cf25 100644
 --- a/Resources/sk.lproj/InfoPlist.strings
 +++ b/Resources/sk.lproj/InfoPlist.strings
 @@ -2,13 +2,13 @@
@@ -205,12 +205,12 @@ index e3fc27a..7baa22f 100644
  
  /* macOS Microphone permission prompt. */
 -"NSMicrophoneUsageDescription" = "Vorssaint nahráva váš mikrofón len vtedy, keď ho zapnete pre nahrávanie obrazovky. Zvuk ostáva na vašom Macu, pokiaľ sa nerozhodnete vytvoriť dočasný odkaz.";
-+"NSMicrophoneUsageDescription" = "Vorssaint používa váš mikrofón len vtedy, keď ho zapnete pre nahrávanie obrazovky alebo spievate karaoke. Zvuk ostáva na vašom Macu, pokiaľ sa nerozhodnete vytvoriť dočasný odkaz.";
++"NSMicrophoneUsageDescription" = "Vorssaint používa váš mikrofón len vtedy, keď ho zapnete pre nahrávanie obrazovky alebo karaoke. Zvuk ostáva na vašom Macu, pokiaľ sa nerozhodnete vytvoriť dočasný odkaz.";
  
  /* macOS Camera permission prompt. */
  "NSCameraUsageDescription" = "Vorssaint zobrazuje vašu kameru len v okne náhľadu, ktoré otvoríte, aby ste pred hovorom videli, ako vyzeráte. Nič sa nenahráva a nič neopustí váš Mac.";
 diff --git a/Resources/tr.lproj/InfoPlist.strings b/Resources/tr.lproj/InfoPlist.strings
-index 0800b98..b26f2f2 100644
+index 0800b98..ec1df97 100644
 --- a/Resources/tr.lproj/InfoPlist.strings
 +++ b/Resources/tr.lproj/InfoPlist.strings
 @@ -2,13 +2,13 @@
@@ -225,12 +225,12 @@ index 0800b98..b26f2f2 100644
  
  /* macOS Microphone permission prompt. */
 -"NSMicrophoneUsageDescription" = "Vorssaint, mikrofonunuzu yalnızca ekran kaydı için açtığınızda kaydeder. Geçici bir bağlantı oluşturmadığınız sürece ses Mac'inizde kalır.";
-+"NSMicrophoneUsageDescription" = "Vorssaint, mikrofonunuzu yalnızca ekran kaydı için açtığınızda veya karaoke söylediğinizde kullanır. Geçici bir bağlantı oluşturmadığınız sürece ses Mac'inizde kalır.";
++"NSMicrophoneUsageDescription" = "Vorssaint, mikrofonunuzu yalnızca ekran kaydı veya karaoke için açtığınızda kullanır. Geçici bir bağlantı oluşturmadığınız sürece ses Mac'inizde kalır.";
  
  /* macOS Camera permission prompt. */
  "NSCameraUsageDescription" = "Vorssaint, kameranızı yalnızca açtığınız önizleme penceresinde gösterir; böylece aramadan önce nasıl göründüğünüzü kontrol edebilirsiniz. Hiçbir şey kaydedilmez veya Mac'inizden çıkmaz.";
 diff --git a/Resources/uk.lproj/InfoPlist.strings b/Resources/uk.lproj/InfoPlist.strings
-index 90e5a31..2eabe18 100644
+index 90e5a31..4fa77d8 100644
 --- a/Resources/uk.lproj/InfoPlist.strings
 +++ b/Resources/uk.lproj/InfoPlist.strings
 @@ -2,13 +2,13 @@
@@ -245,12 +245,12 @@ index 90e5a31..2eabe18 100644
  
  /* macOS Microphone permission prompt. */
 -"NSMicrophoneUsageDescription" = "Vorssaint записує звук із мікрофона, лише коли ви вмикаєте його для запису екрана. Аудіо залишається на вашому Mac, якщо ви не вирішите створити тимчасове посилання.";
-+"NSMicrophoneUsageDescription" = "Vorssaint використовує мікрофон, лише коли ви вмикаєте його для запису екрана або співаєте караоке. Аудіо залишається на вашому Mac, якщо ви не вирішите створити тимчасове посилання.";
++"NSMicrophoneUsageDescription" = "Vorssaint використовує мікрофон, лише коли ви вмикаєте його для запису екрана або караоке. Аудіо залишається на вашому Mac, якщо ви не вирішите створити тимчасове посилання.";
  
  /* macOS Camera permission prompt. */
  "NSCameraUsageDescription" = "Vorssaint показує зображення з камери лише у відкритому вами вікні попереднього перегляду, щоб ви могли перевірити свій вигляд перед викликом. Нічого не записується й не залишає ваш Mac.";
 diff --git a/Resources/zh-HK.lproj/InfoPlist.strings b/Resources/zh-HK.lproj/InfoPlist.strings
-index 43caef2..9f0a4b7 100644
+index 43caef2..572b6b4 100644
 --- a/Resources/zh-HK.lproj/InfoPlist.strings
 +++ b/Resources/zh-HK.lproj/InfoPlist.strings
 @@ -2,13 +2,13 @@
@@ -265,12 +265,12 @@ index 43caef2..9f0a4b7 100644
  
  /* macOS Microphone permission prompt. */
 -"NSMicrophoneUsageDescription" = "Vorssaint 只會在你為螢幕錄製開啟咪高風時錄音。除非你選擇建立臨時連結，否則音訊只會保留在 Mac 上。";
-+"NSMicrophoneUsageDescription" = "Vorssaint 只會在你為螢幕錄製開啟咪高風或演唱卡拉OK時使用咪高風。除非你選擇建立臨時連結，否則音訊只會保留在 Mac 上。";
++"NSMicrophoneUsageDescription" = "Vorssaint 只會在你為螢幕錄製或卡拉OK開啟咪高風時使用咪高風。除非你選擇建立臨時連結，否則音訊只會保留在 Mac 上。";
  
  /* macOS Camera permission prompt. */
  "NSCameraUsageDescription" = "Vorssaint 只會在你開啟的預覽視窗中顯示相機畫面，讓你在通話前確認自己的狀態。不會錄製任何內容，也不會有任何資料離開你的 Mac。";
 diff --git a/Resources/zh-Hans.lproj/InfoPlist.strings b/Resources/zh-Hans.lproj/InfoPlist.strings
-index bfffd03..b56361e 100644
+index bfffd03..069ded4 100644
 --- a/Resources/zh-Hans.lproj/InfoPlist.strings
 +++ b/Resources/zh-Hans.lproj/InfoPlist.strings
 @@ -2,13 +2,13 @@
@@ -285,12 +285,12 @@ index bfffd03..b56361e 100644
  
  /* macOS Microphone permission prompt. */
 -"NSMicrophoneUsageDescription" = "Vorssaint 只会在你为屏幕录制开启麦克风时录制声音。除非你选择创建临时链接，否则音频只会保留在 Mac 上。";
-+"NSMicrophoneUsageDescription" = "Vorssaint 只会在你为屏幕录制开启麦克风或演唱卡拉OK时使用麦克风。除非你选择创建临时链接，否则音频只会保留在 Mac 上。";
++"NSMicrophoneUsageDescription" = "Vorssaint 只会在你为屏幕录制或卡拉OK开启麦克风时使用麦克风。除非你选择创建临时链接，否则音频只会保留在 Mac 上。";
  
  /* macOS Camera permission prompt. */
  "NSCameraUsageDescription" = "Vorssaint 仅在你打开的预览窗口中显示摄像头画面，方便你在通话前查看自己的状态。不会录制任何内容，也不会有任何数据离开你的 Mac。";
 diff --git a/Resources/zh-TW.lproj/InfoPlist.strings b/Resources/zh-TW.lproj/InfoPlist.strings
-index c420106..b3e4c86 100644
+index c420106..1581750 100644
 --- a/Resources/zh-TW.lproj/InfoPlist.strings
 +++ b/Resources/zh-TW.lproj/InfoPlist.strings
 @@ -2,13 +2,13 @@
@@ -305,7 +305,7 @@ index c420106..b3e4c86 100644
  
  /* macOS Microphone permission prompt. */
 -"NSMicrophoneUsageDescription" = "Vorssaint 只會在你為螢幕錄製開啟麥克風時錄音。除非你選擇建立暫時連結，否則音訊只會保留在 Mac 上。";
-+"NSMicrophoneUsageDescription" = "Vorssaint 只會在你為螢幕錄製開啟麥克風或演唱卡拉OK時使用麥克風。除非你選擇建立暫時連結，否則音訊只會保留在 Mac 上。";
++"NSMicrophoneUsageDescription" = "Vorssaint 只會在你為螢幕錄製或卡拉OK開啟麥克風時使用麥克風。除非你選擇建立暫時連結，否則音訊只會保留在 Mac 上。";
  
  /* macOS Camera permission prompt. */
  "NSCameraUsageDescription" = "Vorssaint 只在你開啟的預覽視窗中顯示相機畫面，讓你在通話前確認自己的狀態。不會錄製任何內容，也不會有任何資料離開你的 Mac。";
@@ -760,7 +760,7 @@ index 57ddaac..49ceabe 100644
  }
  
 diff --git a/Sources/Vorssaint/Services/Notch/NotchService.swift b/Sources/Vorssaint/Services/Notch/NotchService.swift
-index a9853c4..c843846 100644
+index a9853c4..2b12d10 100644
 --- a/Sources/Vorssaint/Services/Notch/NotchService.swift
 +++ b/Sources/Vorssaint/Services/Notch/NotchService.swift
 @@ -925,6 +925,7 @@ final class NotchService: ObservableObject {
@@ -803,7 +803,25 @@ index a9853c4..c843846 100644
          NotchLyricsService.shared.stop()
          NotchFileToolsService.shared.stop()
          AgentUsageService.shared.stop()
-@@ -5103,9 +5110,11 @@ final class NotchService: ObservableObject {
+@@ -2415,6 +2422,8 @@ final class NotchService: ObservableObject {
+         else { hover(windowHost?.containsHover(NSEvent.mouseLocation) == true) }
+         // A pointer that crossed displays during Mission Control is followed now.
+         schedulePointerFollow()
++        // And what hangs from the island comes back with it.
++        objectWillChange.send()
+     }
+ 
+     func endCaptureControls() {
+@@ -4137,6 +4146,8 @@ final class NotchService: ObservableObject {
+                                         background: { AnyView(NotchWindowBackground(presentation: $0)) },
+                                         quickAccess: { AnyView(NotchQuickAccessView(service: self, motion: $0, backdrop: $1)) })
+             windowHost?.missionControlDidRestore = { [weak self] in self?.missionControlDidRestore() }
++            // What hangs from the island goes out of sight with it.
++            windowHost?.missionControlDidConceal = { [weak self] in self?.objectWillChange.send() }
+             windowHost?.setHoverHandler { [weak self] in self?.hover($0) }
+             panel?.title = FeatureStrings.notch(L10n.shared.language).title
+         }
+@@ -5103,9 +5114,11 @@ final class NotchService: ObservableObject {
          guard running, !suspended else { releaseMonitor(); return }
          if fullscreenCompact {
              CameraPreviewService.shared.hideEmbedded()
@@ -817,7 +835,7 @@ index a9853c4..c843846 100644
              releaseMonitor()
              return
          }
-@@ -5117,7 +5126,13 @@ final class NotchService: ObservableObject {
+@@ -5117,7 +5130,13 @@ final class NotchService: ObservableObject {
              && !showingAppPanel && !showingSections && !showingCommandBar)
              || ((!hiddenUntilHover || NotchSupport.hiddenShowsActivity())
                  && (NotchSupport.watchesMusicActivity() || NotchSupport.routes(.track))))
@@ -832,7 +850,7 @@ index a9853c4..c843846 100644
          let needs = expanded && selected == .system && selectedMetric == nil && modules.contains(.system) && !showingAppPanel
              && !showingSections && !showingCommandBar
          var detailNeeds = expanded && !showingSections ? selectedMetric?.monitorNeeds ?? .none : .none
-@@ -5854,6 +5869,25 @@ extension NotchService {
+@@ -5854,6 +5873,25 @@ extension NotchService {
          window.order(.below, relativeTo: panel.windowNumber)
      }
  
@@ -858,6 +876,26 @@ index a9853c4..c843846 100644
      /// The bar closed itself, and the island closes with it.
      func dismissCommandBar() {
          guard showingCommandBar else { return }
+diff --git a/Sources/Vorssaint/Services/Notch/NotchWindowHost.swift b/Sources/Vorssaint/Services/Notch/NotchWindowHost.swift
+index 2ca686d..7b21612 100644
+--- a/Sources/Vorssaint/Services/Notch/NotchWindowHost.swift
++++ b/Sources/Vorssaint/Services/Notch/NotchWindowHost.swift
+@@ -46,6 +46,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
+     private var overviewWasVisible = false
+     private var restoringFromMissionControl = false
+     var missionControlDidRestore: (() -> Void)?
++    var missionControlDidConceal: (() -> Void)?
+     private let overlaySpace = NotchOverlaySpace()
+     private var concealedForFrameChange = false
+     private var restoresKeyAfterFrameChange = false
+@@ -723,6 +724,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
+                 panel.alphaValue = 0
+                 syncMissionControlMonitoring()
+             }
++            missionControlDidConceal?()
+         } else if concealedForMissionControl {
+             desktopReadings += 1
+             guard desktopReadings >= 3 else { return }
 diff --git a/Sources/Vorssaint/UI/Notch/NotchLyricsView.swift b/Sources/Vorssaint/UI/Notch/NotchLyricsView.swift
 index 2df8e8c..9ab74e9 100644
 --- a/Sources/Vorssaint/UI/Notch/NotchLyricsView.swift
@@ -911,7 +949,7 @@ index 2df8e8c..9ab74e9 100644
                          }
                      }.padding(.vertical, 6)
 diff --git a/Sources/Vorssaint/UI/Notch/NotchMusicView.swift b/Sources/Vorssaint/UI/Notch/NotchMusicView.swift
-index f64e978..711cc20 100644
+index f64e978..9321fde 100644
 --- a/Sources/Vorssaint/UI/Notch/NotchMusicView.swift
 +++ b/Sources/Vorssaint/UI/Notch/NotchMusicView.swift
 @@ -5,17 +5,19 @@ import SwiftUI
@@ -1038,15 +1076,19 @@ index f64e978..711cc20 100644
      let action: () -> Void
      @Environment(\.isEnabled) private var isEnabled
      @Environment(\.accessibilityReduceMotion) private var reduceMotion
-@@ -408,7 +436,7 @@ private struct NotchMusicSideButton: View {
+@@ -408,10 +436,10 @@ private struct NotchMusicSideButton: View {
                  .frame(width: plate, height: plate)
                  .background(.white.opacity(active ? 0.12 : 0), in: Circle())
                  .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: active)
 -                .frame(width: height, height: height)
-+                .frame(width: narrow ? plate + 2 : height, height: height)
++                .frame(width: narrow ? plate + 2 : height, height: narrow ? plate + 2 : height)
                  .contentShape(Circle())
          }
-         .buttonStyle(NotchButtonStyle(cornerRadius: height / 2))
+-        .buttonStyle(NotchButtonStyle(cornerRadius: height / 2))
++        .buttonStyle(NotchButtonStyle(cornerRadius: (narrow ? plate + 2 : height) / 2))
+         .help(hint ?? title)
+         .accessibilityLabel(title)
+         .accessibilityHint(hint ?? "")
 diff --git a/Sources/Vorssaint/UI/Settings/FeatureHubSettings.swift b/Sources/Vorssaint/UI/Settings/FeatureHubSettings.swift
 index 477e8f3..5869437 100644
 --- a/Sources/Vorssaint/UI/Settings/FeatureHubSettings.swift
@@ -1155,14 +1197,14 @@ index 393eb69..58edcc3 100644
              let notifications = FeatureStrings.notchNotifications(l10n.language)
              switchRow("bell.slash", notifications.hideSystemBanner, caption: notifications.hideSystemBannerHint,
 diff --git a/Sources/Vorssaint/UI/Settings/SettingsDirectory.swift b/Sources/Vorssaint/UI/Settings/SettingsDirectory.swift
-index e983f24..49a61d2 100644
+index e983f24..64fcad6 100644
 --- a/Sources/Vorssaint/UI/Settings/SettingsDirectory.swift
 +++ b/Sources/Vorssaint/UI/Settings/SettingsDirectory.swift
 @@ -283,6 +283,7 @@ enum SettingsDirectory {
                     notchMusic.enableLyrics, notchMusic.browserCovers, notchMusic.enableQueue, notchMusic.liveEqualizer,
                     "music"], notch: .module(.music)),
              .init([notchMusic.online], feature: .notchLyrics, notch: .module(.music), when: state.on(DefaultsKey.notchLyricsEnabled)),
-+            .init([FeatureStrings.notchKaraoke(language).title, FeatureStrings.notchKaraoke(language).enable], feature: .notchKaraoke, notch: .module(.music)),
++            .init([FeatureStrings.notchKaraoke(language).title, FeatureStrings.notchKaraoke(language).enable, FeatureStrings.notchKaraoke(language).auto], feature: .notchKaraoke, notch: .module(.music)),
              .init([notchCalendar.countdown, notchCalendar.countdownLead, notchCalendar.timeLeft,
                     notchCalendar.joinButton, notchCalendar.joinMeeting, notchCalendar.weekNumbers],
                    feature: .notchCalendar, notch: .module(.calendar)),

@@ -655,6 +655,10 @@ struct NotchKaraokeTrace {
         let lean: Float
         /// Close enough to that note to be on it.
         let on: Bool
+        /// Held against the song itself, heard for long enough to tell a
+        /// voice from it. Not so while the scale stands in for the song, or
+        /// in a take's first moments.
+        var sure = true
     }
 
     /// A note the song held, from when to when, as cents above C.
@@ -749,7 +753,7 @@ struct NotchKaraokeTrace {
             let aimed = heard.note - heard.lean / 100
             let same = run.filter { abs($0.note - $0.lean / 100 - aimed) < 0.3 }
             let lean = same.reduce(0) { $0 + $1.lean } / Float(same.count)
-            let point = Point(time: heard.time, note: heard.note, lean: lean, on: abs(lean) <= Self.near)
+            let point = Point(time: heard.time, note: heard.note, lean: lean, on: abs(lean) <= Self.near, sure: heard.sure)
             if length < Self.lasting {
                 held.append(point)
             } else {
@@ -808,9 +812,10 @@ struct NotchKaraokeTrace {
         guard let lean else {
             // No song to go by: the scale's own notes stand in for it.
             let off = (frame.note - frame.note.rounded()) * 100
-            return Point(time: frame.time, note: frame.note, lean: off, on: abs(off) <= Self.near)
+            return Point(time: frame.time, note: frame.note, lean: off, on: abs(off) <= Self.near, sure: false)
         }
-        return Point(time: frame.time, note: frame.note, lean: lean, on: abs(lean) <= Self.near)
+        return Point(time: frame.time, note: frame.note, lean: lean, on: abs(lean) <= Self.near,
+                     sure: audible && weighed >= Self.settled)
     }
 
     /// Moves the centre towards where the voice has lately been, once it

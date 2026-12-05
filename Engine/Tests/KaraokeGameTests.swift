@@ -54,7 +54,32 @@ final class KaraokeGameTests: XCTestCase {
             XCTAssertLessThanOrEqual(tally.judged, 3, "the song from the speakers is nobody's take")
             XCTAssertLessThan(tally.points, 400)
             XCTAssertEqual(tally.total(score: nil), 0, "and a take with no score has no points")
+            XCTAssertFalse(tally.landed, "nor does it bring out a song's words")
         }
+    }
+
+    func testOnlyTheSongsOwnNotesSayAVoiceIsSingingAlong() {
+        // With the song unheard the scale stands in for it: points may be
+        // counted, and nothing says that anybody is singing along.
+        let alone = play(Stage.perform(microphone: Stage.voice(vibrato: 25) { Stage.note(at: $0 - 0.08).map { $0 - 12 } },
+                                       song: nil))
+        XCTAssertGreaterThan(alone.judged, 30)
+        XCTAssertEqual(alone.followed, 0)
+        XCTAssertFalse(alone.landed)
+        // A second stretch on the song's notes is what says so.
+        var judge = NotchKaraokeJudge()
+        func held(sure: Bool) -> [NotchKaraokeTrace.Point] {
+            (0..<NotchKaraokeJudge.stretch).map {
+                NotchKaraokeTrace.Point(time: Double($0) / 30, note: 60, lean: 4, on: true, sure: sure)
+            }
+        }
+        judge.hear(held(sure: true))
+        XCTAssertFalse(judge.tally.landed)
+        judge.hear(held(sure: false))
+        XCTAssertFalse(judge.tally.landed)
+        judge.hear(held(sure: true))
+        XCTAssertTrue(judge.tally.landed)
+        XCTAssertEqual(judge.tally.combo, 3)
     }
 
     func testACallAtATime() {
@@ -136,8 +161,9 @@ final class KaraokeGameTests: XCTestCase {
                 XCTAssertNil(firework.place(of: spark, at: firework.duration + 0.01))
                 for step in 0..<12 {
                     guard let place = firework.place(of: spark, at: born + spark.life * (Double(step) + 0.5) / 12) else { return XCTFail("out") }
+                    // The stage's window leaves this much beside the points
+                    // where the island is at its widest, and more under them.
                     XCTAssertLessThan(abs(place.x), 300)
-                    // What falls furthest is still inside the stage's window.
                     XCTAssertLessThan(abs(place.y), 250)
                     XCTAssertTrue((0...1).contains(place.glow))
                 }

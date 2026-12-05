@@ -25,6 +25,8 @@ final class NotchKaraokeStageModel: ObservableObject {
     @Published fileprivate(set) var remark = false
     /// The closed island's size, which everything here keeps clear of.
     @Published fileprivate(set) var island = CGSize.zero
+    /// What was shown for a while is on its way out.
+    @Published fileprivate(set) var fading = false
 }
 
 /// What karaoke shows around the closed island, in a window of its own: the
@@ -37,7 +39,7 @@ final class NotchKaraokeStage {
     static let shared = NotchKaraokeStage()
     /// Room for two lines of words under the island and for what goes off
     /// beside it. The window is clear around them.
-    private static let size = CGSize(width: 900, height: 330)
+    private static let size = CGSize(width: 1160, height: 400)
     /// The island's edge and the words keep this much apart.
     static let gap: CGFloat = 6
 
@@ -64,14 +66,25 @@ final class NotchKaraokeStage {
     func setWords(_ shown: Bool) {
         guard model.words != shown else { return }
         model.words = shown
-        if shown { watch() } else if stay == nil { hide() }
+        guard shown else {
+            if stay == nil { hide() }
+            return
+        }
+        // The last take's points make way for this one's words.
+        if stay != nil {
+            leave?.cancel()
+            leave = nil
+            stay = nil
+            clear()
+        }
+        watch()
     }
 
     /// A finished take's points, for a while. The while starts over when the
     /// island has had something of its own to say first, the next song's
     /// name as a rule, though never by much.
     func celebrate(_ burst: NotchKaraokeBurst, for seconds: TimeInterval) {
-        if model.remark { model.remark = false }
+        clear()
         model.burst = burst
         model.began = Date()
         hold(for: seconds)
@@ -79,7 +92,7 @@ final class NotchKaraokeStage {
 
     /// Why the take just finished has no score, for a while.
     func remark(for seconds: TimeInterval) {
-        if model.burst != nil { model.burst = nil }
+        clear()
         model.remark = true
         hold(for: seconds)
     }
@@ -102,7 +115,8 @@ final class NotchKaraokeStage {
         stay = seconds
         deadline = ProcessInfo.processInfo.systemUptime + seconds + NotchKaraokeSupport.scoreGrace
         watch()
-        leave(after: seconds)
+        // Unseen, it waits a little longer for the island to let it out.
+        leave(after: panel?.isVisible == true ? seconds : seconds + NotchKaraokeSupport.scoreGrace)
     }
 
     private func leave(after seconds: TimeInterval) {
@@ -116,14 +130,23 @@ final class NotchKaraokeStage {
     private func settleScore() {
         leave?.cancel()
         leave = nil
+        // Where it can be seen it fades first, and is gone a moment later.
+        if !model.fading, model.burst != nil || model.remark, panel?.isVisible == true {
+            model.fading = true
+            leave(after: Self.fade)
+            return
+        }
         stay = nil
         clear()
         if !model.words { hide() }
     }
 
+    private static let fade = 0.25
+
     private func clear() {
         if model.burst != nil { model.burst = nil }
         if model.remark { model.remark = false }
+        if model.fading { model.fading = false }
     }
 
     private func watch() {
@@ -175,10 +198,15 @@ final class NotchKaraokeStage {
         let moved = panel.frame != frame
         if moved { panel.setFrame(frame, display: false) }
         // Under the island, so whatever the island grows covers the stage.
+        // Windows are only ordered within a level, so it keeps the island's.
+        let level = NotchService.shared.presentationWindow?.level ?? NotchPanel.normalLevel
+        let levelled = panel.level != level
+        if levelled { panel.level = level }
         let returning = !panel.isVisible
-        if moved || returning { NotchService.shared.orderBelowIsland(panel) }
+        if moved || returning || levelled { NotchService.shared.orderBelowIsland(panel) }
         guard returning, let stay else { return }
         // Points nobody saw come out do so again, now that they can be seen.
+        if model.fading { model.fading = false }
         if model.burst != nil { model.began = Date() }
         leave(after: min(stay, deadline - ProcessInfo.processInfo.systemUptime))
     }
@@ -198,6 +226,9 @@ final class NotchKaraokeStage {
         panel.collectionBehavior = NotchPanel.overlayCollectionBehavior
         let host = NSHostingView(rootView: NotchKaraokeStageView(model: model))
         host.sizingOptions = []
+        // The window lies over the camera housing, which is no reason to
+        // move anything in it.
+        host.safeAreaRegions = []
         panel.contentView = host
         return panel
     }
@@ -209,8 +240,7 @@ private struct NotchKaraokeStageView: View {
     @ObservedObject var model: NotchKaraokeStageModel
     @ObservedObject private var karaoke = NotchKaraokeService.shared
     @ObservedObject private var l10n = L10n.shared
-    /// The room the words and the count take under the island.
-    private static let wordsRoom: CGFloat = 92
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let text = FeatureStrings.notchKaraoke(l10n.language)
@@ -227,13 +257,13 @@ private struct NotchKaraokeStageView: View {
             }
             .padding(.top, model.island.height + NotchKaraokeStage.gap)
             if let burst = model.burst {
-                // Points that come out below make room for a take's words.
-                NotchKaraokeBurstView(burst: burst, began: model.began, text: text, island: model.island,
-                                      lowered: model.words ? Self.wordsRoom : 0)
+                NotchKaraokeBurstView(burst: burst, began: model.began, text: text, island: model.island)
                     .id(model.began)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .opacity(model.fading ? 0 : 1)
+        .animation(reduceMotion || !model.fading ? nil : .easeOut(duration: 0.25), value: model.fading)
         // The page says the same to VoiceOver, once, when it is asked.
         .accessibilityHidden(true)
     }
@@ -247,7 +277,6 @@ private struct NotchKaraokeBurstView: View {
     let began: Date
     let text: NotchKaraokeStrings
     let island: CGSize
-    let lowered: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Something is still moving. The clock stops once nothing is.
     @State private var live = true
@@ -255,8 +284,6 @@ private struct NotchKaraokeBurstView: View {
     /// The card is out before the first burst goes off around it.
     private static let arrival = 0.45
     private static let fuse = 0.3
-    private static let gold = Color(hue: 0.12, saturation: 0.8, brightness: 1)
-
     var body: some View {
         let moving = live && !reduceMotion
         TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !moving)) { timeline in
@@ -290,14 +317,16 @@ private struct NotchKaraokeBurstView: View {
         return CGFloat(1 + 2.70158 * back * back * back + 1.70158 * back * back)
     }
 
-    /// Where the points come to rest: beside the island, just under the menu
-    /// bar's line, or under it.
+    /// Where the points come to rest: beside the island, clear of the menu
+    /// bar it sits in, or under it.
     private func rest(in size: CGSize) -> CGPoint {
         let beside = island.width / 2 + 104
+        // Half the card's height under the bar's lower edge.
+        let under = max(island.height, 28) + NotchKaraokeStage.gap + (burst.newBest ? 40 : 32)
         switch burst.firework.side {
-        case .left: return CGPoint(x: max(84, size.width / 2 - beside), y: max(island.height, 28) + 24)
-        case .right: return CGPoint(x: min(size.width - 84, size.width / 2 + beside), y: max(island.height, 28) + 24)
-        case .below: return CGPoint(x: size.width / 2, y: island.height + NotchKaraokeStage.gap + lowered + 36)
+        case .left: return CGPoint(x: max(84, size.width / 2 - beside), y: under)
+        case .right: return CGPoint(x: min(size.width - 84, size.width / 2 + beside), y: under)
+        case .below: return CGPoint(x: size.width / 2, y: island.height + NotchKaraokeStage.gap + (burst.newBest ? 40 : 32))
         }
     }
 
@@ -325,7 +354,7 @@ private struct NotchKaraokeBurstView: View {
                     Text(text.newBest)
                 }
                 .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(Self.gold)
+                .foregroundStyle(.yellow)
             }
             Text(shown.formatted())
                 .font(.system(size: 24, weight: .heavy))
@@ -352,10 +381,10 @@ private struct NotchKaraokeBurstView: View {
     /// The card's edge says how the take went before anything is read.
     private static func tint(_ stars: Int) -> Color {
         switch stars {
-        case 5: return gold
-        case 4: return Color(hue: 0.92, saturation: 0.6, brightness: 1)
-        case 3: return Color(hue: 0.36, saturation: 0.6, brightness: 0.95)
-        case 2: return Color(hue: 0.58, saturation: 0.6, brightness: 1)
+        case 5: return .yellow
+        case 4: return .pink
+        case 3: return .green
+        case 2: return .blue
         default: return Color.white.opacity(0.5)
         }
     }
@@ -369,33 +398,37 @@ private struct NotchKaraokeBurstView: View {
         guard time >= 0, time < firework.duration else { return }
         // Light on light, as sparks crossing each other are.
         context.blendMode = .plusLighter
-        for burst in firework.bursts {
+        // A colour for each burst, which all of its sparks share.
+        let colours = firework.bursts.map { colour($0.hue) }
+        for (index, burst) in firework.bursts.enumerated() {
+            let middle = CGPoint(x: centre.x + CGFloat(burst.x), y: centre.y + CGFloat(burst.y))
             if let flash = firework.flash(of: burst, at: time) {
-                let disc = CGRect(x: centre.x + burst.x - flash.radius, y: centre.y + burst.y - flash.radius,
-                                  width: flash.radius * 2, height: flash.radius * 2)
-                context.fill(Path(ellipseIn: disc), with: .color(colour(burst.hue).opacity(flash.glow)))
+                context.fill(Path(ellipseIn: disc(at: middle, radius: CGFloat(flash.radius))),
+                             with: .color(colours[index].opacity(flash.glow)))
             }
             guard let ring = firework.ring(of: burst, at: time) else { continue }
-            let rect = CGRect(x: centre.x + burst.x - ring.radius, y: centre.y + burst.y - ring.radius,
-                              width: ring.radius * 2, height: ring.radius * 2)
-            context.stroke(Path(ellipseIn: rect), with: .color(colour(burst.hue).opacity(ring.glow)),
-                           style: StrokeStyle(lineWidth: 1.5))
+            context.stroke(Path(ellipseIn: disc(at: middle, radius: CGFloat(ring.radius))),
+                           with: .color(colours[index].opacity(ring.glow)), style: StrokeStyle(lineWidth: 1.5))
         }
         for spark in firework.sparks {
             guard let place = firework.place(of: spark, at: time) else { continue }
-            let colour = colour(firework.bursts[spark.burst].hue)
-            let point = CGPoint(x: centre.x + place.x, y: centre.y + place.y)
-            // A short tail behind whatever is still flying.
-            if !spark.glitter, let before = firework.place(of: spark, at: time - 0.07) {
+            let colour = colours[spark.burst]
+            let point = CGPoint(x: centre.x + CGFloat(place.x), y: centre.y + CGFloat(place.y))
+            // A short tail behind whatever is still flying and still bright.
+            if !spark.glitter, place.glow > 0.1, let before = firework.place(of: spark, at: time - 0.07) {
                 var tail = Path()
-                tail.move(to: CGPoint(x: centre.x + before.x, y: centre.y + before.y))
+                tail.move(to: CGPoint(x: centre.x + CGFloat(before.x), y: centre.y + CGFloat(before.y)))
                 tail.addLine(to: point)
                 context.stroke(tail, with: .color(colour.opacity(place.glow * 0.45)),
-                               style: StrokeStyle(lineWidth: spark.size * 0.7, lineCap: .round))
+                               style: StrokeStyle(lineWidth: CGFloat(spark.size) * 0.7, lineCap: .round))
             }
-            let dot = CGRect(x: point.x - spark.size / 2, y: point.y - spark.size / 2, width: spark.size, height: spark.size)
-            context.fill(Path(ellipseIn: dot), with: .color(colour.opacity(place.glow)))
+            context.fill(Path(ellipseIn: disc(at: point, radius: CGFloat(spark.size) / 2)),
+                         with: .color(colour.opacity(place.glow)))
         }
+    }
+
+    private static func disc(at centre: CGPoint, radius: CGFloat) -> CGRect {
+        CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2)
     }
 }
 
@@ -408,7 +441,7 @@ struct NotchKaraokeStars: View {
         HStack(spacing: 2) {
             ForEach(0..<5, id: \.self) { star in
                 Image(systemName: star < lit ? "star.fill" : "star")
-                    .foregroundStyle(star < lit ? Color(hue: 0.12, saturation: 0.8, brightness: 1) : Color.white.opacity(0.25))
+                    .foregroundStyle(star < lit ? Color.yellow : Color.white.opacity(0.25))
             }
         }
         .font(.system(size: size, weight: .semibold))
@@ -459,6 +492,8 @@ struct NotchKaraokeCaption: View {
             }
         }
         .lineLimit(1)
+        // A long line is set a little smaller before it is cut short.
+        .minimumScaleFactor(0.7)
         .truncationMode(.tail)
         .multilineTextAlignment(.center)
         .contentTransition(.opacity)

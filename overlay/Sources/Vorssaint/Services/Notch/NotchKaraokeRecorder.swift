@@ -22,6 +22,8 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
     private let session = AVCaptureSession()
     private let listener = NotchKaraokeListener(microphoneRate: 48_000)
     private var clock: NotchKaraokeClock
+    /// Nobody asked for this take, so it wakes no headset for it.
+    private let unasked: Bool
     private var observers: [NSObjectProtocol] = []
     private var samples: [Float] = []
     private var voice: [Float] = []
@@ -39,8 +41,9 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
     private var full = false
     private var stopped = false
 
-    init(clock: NotchKaraokeClock) {
+    init(clock: NotchKaraokeClock, unasked: Bool = false) {
         self.clock = clock
+        self.unasked = unasked
         super.init()
     }
 
@@ -111,7 +114,7 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
     }
 
     private func configure() -> Bool {
-        guard let device = Self.microphone(), let input = try? AVCaptureDeviceInput(device: device) else { return false }
+        guard let device = Self.microphone(sparing: unasked), let input = try? AVCaptureDeviceInput(device: device) else { return false }
         let output = AVCaptureAudioDataOutput()
         // One representation whatever the microphone speaks, at its own rate
         // and channel count, as the recorder asks for it.
@@ -136,8 +139,9 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
     /// of a phone call, which would spoil the very song being sung, so the
     /// Mac's own microphone is taken in its place, or else one on a cable.
     /// Nothing else is: not a phone lending its microphone, and not a device
-    /// that is only software.
-    private static func microphone() -> AVCaptureDevice? {
+    /// that is only software. A take that began by itself goes without
+    /// sooner than take the headset's: nobody chose to hear a song that way.
+    private static func microphone(sparing: Bool) -> AVCaptureDevice? {
         guard let chosen = AVCaptureDevice.default(for: .audio) else { return nil }
         guard [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE].contains(transport(of: chosen)) else {
             return chosen
@@ -147,7 +151,7 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
         for wanted in [kAudioDeviceTransportTypeBuiltIn, kAudioDeviceTransportTypeUSB] {
             if let device = others.first(where: { transport(of: $0) == wanted }) { return device }
         }
-        return chosen
+        return sparing ? nil : chosen
     }
 
     private static func transport(of device: AVCaptureDevice) -> UInt32 {

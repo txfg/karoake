@@ -2,8 +2,8 @@
 
 Sing along to whatever your Mac is playing. The lyrics float under the
 Dynamic Island, points and combos count up as you sing, and when the song ends
-its points come out of the notch with a firework as big as the take was good,
-followed by a score and a few plain remarks about how it went.
+its points come out of the notch with a firework as big as the take was good.
+The music page then has the score and a few plain remarks about how it went.
 
 This is an add-on for [Vorssaint](https://github.com/vorssaint/vorssaint-utils),
 kept as new files plus one patch against a pinned upstream commit. It follows
@@ -69,7 +69,8 @@ on, the picture is left out and the gauge and the count stay.
 
 ### Points
 
-Each half second or so of a held note is called as it is sung:
+Each half second or so of a held note is called as it is sung, and so is what
+is left of a note when it ends, from a quarter of a second up:
 
 | Call | When | Worth |
 |---|---|---|
@@ -89,36 +90,46 @@ keeps its count and one it calls right is doubled. Stars follow the score:
 five from 90, four from 75, three from 60, two from 40.
 
 The points then **come out of the notch** on a side picked for that take (left,
-right or below) with the stars, the score and a firework: one grey puff for
+right or below) with the stars, the score and a firework: one white puff for
 one star, a full coloured finale with rings and falling glitter for five. Each
 take's firework is laid out from that take, so no two are the same. It stays
-five seconds, steps aside if the island has something of its own to say, and
-with Reduce Motion on the points simply appear.
+five seconds and fades, steps aside if the island has something of its own to
+say or the next take's words come out, and with Reduce Motion on the points
+simply appear.
 
 ### Every song
 
 *Score every song* (island music settings, under karaoke's switch, off unless
 you turn it on) starts a take by itself whenever a song between one and twelve
-minutes long plays, so there is no button to press.
+minutes long plays, so there is no button to press. The player has to say the
+song's name and where in it it is, and the microphone must not be muted.
 
 - **The microphone is on whenever music plays**, and macOS shows its orange
   indicator for as long. The player's output is read for as long too.
 - Until you actually sing, nothing shows, no lyrics are looked up and the Mac
-  is not kept awake. The first note that lands brings out the words and the
-  count, from there on it is a take like any other.
-- A song nobody sang along with ends without a score or a firework.
-- It never asks for the microphone by itself: allow it once with Start.
-- Pressing Finish, or the microphone button's Start, works as before. A song
-  you finished early is not started again until the next one.
+  is not kept awake. About a second on the song's own notes brings out the
+  words and the count, and from there on it is a take like any other. Lines
+  that went by before you joined are not held against it.
+- A song nobody sang along with ends without a score or a firework, and the
+  last take's result stays on the page.
+- It never asks for the microphone by itself: allow it once with Start. macOS
+  may still ask to allow system audio recording when the first song plays, if
+  it has not been allowed yet.
+- A wireless headset is not woken for it. If its microphone is the only one,
+  that song goes unscored; Start still uses it.
+- Pressing Start during a song takes over the take that is already listening.
+  A song you finished early is not started again until the next one, and a
+  song on repeat is taken each time it comes round.
 
 ### Best take
 
 The take with the most points is kept: its points, score, the song's title and
 artist, the date, and a small copy of the cover. It shows under the Start
-button, and a take that beats it says **New best** on its points. It lives in
+button and beside a result that did not beat it, and a take that beats it says
+**New best** on its points. It lives in
 `~/Library/Application Support/<the app's bundle id>/Karaoke/` (`best.json`
-and `cover.jpg`), readable only by your account. Delete that folder to start
-over.
+and `cover.jpg`), readable only by your account. To start over, quit Vorssaint
+and delete that folder. No audio is ever kept.
 
 macOS asks for the microphone on the first take, and for system audio recording
 so the song's notes can be read. A take ends with the song, when you press
@@ -200,7 +211,7 @@ result says so: that can tell flat from sharp, not a wrong note from a right one
   the song and pull every score down a little.
 - **A score after the player has quit.** The full result lives on the music
   page, which Vorssaint shows only while something is playing. If the player
-  quits as the song ends, only the short score under the island is seen.
+  quits as the song ends, only the points that come out of the island are seen.
 - **The melody among the bars, for certain.** The picture marks the note the
   song sounds loudest, which is usually the tune. Where the band is louder than
   the singer it marks the band.
@@ -219,8 +230,8 @@ listening takes about 0.55% of one core while you sing, a take grows by about
 215 KB a minute, and scoring a ten-minute take takes about 80 ms, once. Nothing
 runs between takes, and a take keeps the Mac and its display awake. With
 *Score every song* on, that listening runs whenever music plays; the Mac is
-kept awake only once somebody sings. The firework is drawn for about three
-seconds and its clock then stops.
+kept awake only once somebody sings. The firework is drawn for two to four
+seconds, longer the better the take, and its clock then stops.
 
 ## Feedback
 
@@ -267,7 +278,7 @@ or not a take is running.
 
 | | |
 |---|---|
-| Engine, points and take logic, 54 tests on synthetic singers and songs (`swift test`) | passing on Linux, Swift 6.0.3 |
+| Engine, points and take logic, 55 tests on synthetic singers and songs (`swift test`) | passing on Linux, Swift 6.0.3 |
 | Patch applies cleanly to the pinned commit | checked |
 | Vorssaint's test source generator still runs with the new tests | checked |
 | Every changed or new Swift file parses | checked |

@@ -36,10 +36,15 @@ struct NotchKaraokeTally: Equatable, Codable {
     fileprivate(set) var last: NotchKaraokeHit?
     /// Counts every stretch judged, so the same call twice in a row is two.
     fileprivate(set) var judged = 0
+    /// Stretches that landed on the song itself, heard well enough to tell
+    /// a voice from it.
+    fileprivate(set) var followed = 0
 
     func count(of hit: NotchKaraokeHit) -> Int { hits[hit.rawValue] }
-    /// Whether anything sung has landed yet: a voice is singing along.
-    var landed: Bool { judged > count(of: .miss) }
+    /// Whether somebody is singing along: more than one stretch has landed
+    /// on the song's own notes. One alone can be the song in the room, and
+    /// notes held against the scale say nothing of who is singing.
+    var landed: Bool { followed >= NotchKaraokeJudge.joining }
     /// What the next stretch to land is multiplied by.
     var multiplier: Int { Self.multiplier(at: combo) }
 
@@ -71,6 +76,8 @@ struct NotchKaraokeJudge {
     /// What is left when a note ends counts if it is at least this long. A
     /// shorter scrap is a consonant or a breath, and is nobody's miss.
     static let least = 8
+    /// The stretches on the song's notes that make a voice a singer's.
+    static let joining = 2
 
     private(set) var tally = NotchKaraokeTally()
     private var held: [NotchKaraokeTrace.Point] = []
@@ -95,12 +102,14 @@ struct NotchKaraokeJudge {
     private mutating func judge() {
         let on = Float(held.filter(\.on).count) / Float(held.count)
         let off = held.reduce(0) { $0 + abs($1.lean) } / Float(held.count)
+        let sure = held.filter(\.sure).count * 2 > held.count
         held.removeAll(keepingCapacity: true)
         let hit: NotchKaraokeHit = on >= 0.9 && off <= 15 ? .perfect : on >= 0.75 ? .great : on >= 0.5 ? .good : .miss
         tally.hits[hit.rawValue] += 1
         tally.last = hit
         tally.judged += 1
         guard hit != .miss else { tally.combo = 0; return }
+        if sure { tally.followed += 1 }
         tally.combo += 1
         tally.longest = max(tally.longest, tally.combo)
         tally.points += hit.worth * tally.multiplier

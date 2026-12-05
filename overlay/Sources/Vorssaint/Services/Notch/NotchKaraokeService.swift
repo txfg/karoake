@@ -120,8 +120,14 @@ final class NotchKaraokeService: ObservableObject {
     private var artist = ""
     private var cover: Data?
     private var shownCover: NSImage?
-    /// The take is ending because its song sat paused.
+    /// The take is ending because its song sat paused, or because the
+    /// player said the song was over.
     private var pausedOut = false
+    private var songOver = false
+    /// Where in the song a take that began by itself was joined, which is
+    /// where its words start counting.
+    private var joinedAt: Double?
+    private var autoBegan = 0.0
     private var autoWatch: AnyCancellable?
     private var bestRead = false
     /// Watches the lyrics lookup, to try a video's song where it found none.
@@ -155,6 +161,8 @@ final class NotchKaraokeService: ObservableObject {
                 }
             } else {
                 autoWatch = nil
+                // A take nobody asked for or sings does not outlive the choice.
+                if isSinging, auto, !engaged { cancel() }
             }
             return
         }
@@ -199,6 +207,13 @@ final class NotchKaraokeService: ObservableObject {
     /// Starts a take of the song that is playing. macOS is asked for the
     /// microphone the first time, and a refusal is left for the page to show.
     func start() {
+        // A take that began by itself and waits for a voice is the one asked
+        // for now: it is sung from here.
+        if isSinging, auto, !engaged {
+            engage()
+            auto = false
+            return
+        }
         guard canStart, let playback = NotchMusicService.shared.playback else { return }
         // Without a position there is no telling which line is being sung,
         // and a microphone muted from here would hear nobody.
@@ -234,8 +249,14 @@ final class NotchKaraokeService: ObservableObject {
         guard canStart, NotchKaraokeSupport.isAuto(), let playback = NotchMusicService.shared.playback,
               NotchKaraokeSupport.startsItself(on: playback) else { return }
         let song = NotchKaraokeSupport.song(of: playback)
-        if let lastSong, lastSong.isSame(as: song) { return }
-        guard !MicMuteService.shared.isMuted, AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
+        // A song without a name is the same as none in particular.
+        if let lastSong, !lastSong.title.isEmpty, lastSong.isSame(as: song) { return }
+        // Nowhere to show a take, a microphone not to be used, or one that
+        // was opened a moment ago: not now.
+        let now = ProcessInfo.processInfo.systemUptime
+        guard NotchService.shared.acceptsUserInteraction, now - autoBegan >= NotchKaraokeSupport.autoPause,
+              !MicMuteService.shared.isMuted, AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
+        autoBegan = now
         begin(playback, auto: true)
     }
 
@@ -245,25 +266,30 @@ final class NotchKaraokeService: ObservableObject {
         guard phase == .singing, let recorder else { return }
         let current = take
         let title = song?.title ?? ""
-        let (artist, cover, shownCover, auto, paused) = (self.artist, self.cover, self.shownCover, self.auto, pausedOut)
+        let (artist, cover, shownCover) = (self.artist, self.cover, self.shownCover)
+        let (auto, sang, joined, ended) = (self.auto, engaged, joinedAt, pausedOut || songOver)
         // The words are still this song's: asked for before anything lets them go.
         let lyrics = NotchLyricsService.shared
         // Words not yet lined up with this recording say nothing of when
         // a line was sung.
-        let lines = engaged && lyrics.fitted
-            ? NotchKaraokeSupport.lines(from: lyrics.lyrics, offset: lyrics.offset, duration: clock.duration) : []
+        // A take joined late is not marked down for the lines before it.
+        let lines = (engaged && lyrics.fitted
+            ? NotchKaraokeSupport.lines(from: lyrics.lyrics, offset: lyrics.offset, duration: clock.duration) : [])
+            .filter { $0.start >= (joined ?? 0) - NotchKaraokeSupport.joinLead }
         release()
         recorder.finish(lines: lines) { [weak self] report, tally in
             guard let self, self.take == current, self.phase == .singing else { return }
             guard NotchKaraokeSupport.isEnabled() else { self.phase = .idle; return }
-            // A song left paused is still to be sung when it plays on.
-            if auto, paused { self.lastSong = nil }
-            guard let score = report.score else {
+            // A song left paused is still to be sung when it plays on, and
+            // one that played out may be sung the next time it comes round.
+            // One that was finished by hand is left alone until another.
+            if ended { self.lastSong = nil }
+            guard sang || !auto, let score = report.score else {
                 // Nobody sang along with a take that began by itself, and it
-                // ends as quietly as it ran. One asked for says why it has
-                // no score.
+                // ends as quietly as it ran, with the last take's result
+                // where it was. One asked for says why it has no score.
                 if auto {
-                    self.phase = .idle
+                    self.phase = self.result == nil ? .idle : .finished
                 } else {
                     self.result = NotchKaraokeResult(title: title, report: report, tally: tally)
                     self.phase = .finished
@@ -306,6 +332,10 @@ final class NotchKaraokeService: ObservableObject {
     private func engage() {
         guard isSinging, !engaged else { return }
         engaged = true
+        joinedAt = clock.position(at: ProcessInfo.processInfo.systemUptime) ?? clock.elapsed
+        // The last take's result makes way for this one's.
+        if result != nil { result = nil }
+        if trouble != nil { trouble = nil }
         if awake == nil {
             awake = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled, .idleDisplaySleepDisabled],
                                                           reason: "Singing along")
@@ -330,7 +360,7 @@ final class NotchKaraokeService: ObservableObject {
     private func begin(_ playback: NotchPlayback, auto: Bool) {
         take += 1
         let current = take
-        let recorder = NotchKaraokeRecorder(clock: NotchKaraokeSupport.clock(for: playback))
+        let recorder = NotchKaraokeRecorder(clock: NotchKaraokeSupport.clock(for: playback), unasked: auto)
         recorder.onShown = { [weak self] trace in
             // A voice heard just before a pause is not shown through it.
             // Nor is one that was still on its way when the take was let go.
@@ -355,6 +385,8 @@ final class NotchKaraokeService: ObservableObject {
         // A take asked for is sung from its first note.
         engaged = !auto
         pausedOut = false
+        songOver = false
+        joinedAt = nil
         recorder.meter(meterWatched)
         self.recorder = recorder
         song = NotchKaraokeSupport.song(of: playback)
@@ -367,8 +399,9 @@ final class NotchKaraokeService: ObservableObject {
         readFailures = 0
         microphoneLost = false
         played = false
-        result = nil
-        trouble = nil
+        // A take that may come to nothing leaves the last one's result be.
+        if !auto, result != nil { result = nil }
+        if trouble != nil { trouble = nil }
         phase = .starting
         // Nobody is kept awake for a take nobody may be singing.
         if engaged {
@@ -379,14 +412,16 @@ final class NotchKaraokeService: ObservableObject {
         muteWatch = MicMuteService.shared.$isMuted.dropFirst().sink { [weak self] muted in
             guard muted, let self, self.take == current else { return }
             let starting = self.phase == .starting
+            let asked = !self.auto
             self.finish()
-            if starting, !auto { self.trouble = .muted }
+            if starting, asked { self.trouble = .muted }
         }
         // A microphone that will not open is not waited on for ever.
         let limit = DispatchWorkItem { [weak self] in
             guard let self, self.take == current, self.phase == .starting else { return }
+            let asked = !self.auto
             self.cancel()
-            if !auto { self.trouble = .microphone }
+            if asked { self.trouble = .microphone }
         }
         startEnd = limit
         DispatchQueue.main.asyncAfter(deadline: .now() + NotchKaraokeSupport.startLimit, execute: limit)
@@ -399,15 +434,22 @@ final class NotchKaraokeService: ObservableObject {
             self.startEnd = nil
             let playback = NotchMusicService.shared.playback
             guard started, !self.microphoneLost, let playback else {
+                let asked = !self.auto
                 self.cancel()
                 // A song that left meanwhile is no fault of the microphone's.
-                if playback != nil, !auto { self.trouble = .microphone }
+                if playback != nil, asked { self.trouble = .microphone }
                 return
             }
             // The player may have moved on while the microphone opened. The
-            // take is of the song that plays now, and so are its words.
+            // take is of the song that plays now, and so are its words, its
+            // artist and its cover. What plays now may be nothing a take
+            // would have started on by itself.
+            if self.auto, !self.engaged, !NotchKaraokeSupport.startsItself(on: playback) { self.cancel(); return }
             self.song = NotchKaraokeSupport.song(of: playback)
             self.lastSong = self.song
+            self.artist = (playback.track.artist ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            self.cover = playback.track.artworkData
+            self.shownCover = NotchMusicService.shared.artwork
             self.length = playback.duration
             if self.engaged { NotchLyricsService.shared.update(playback: playback, visible: true) }
             self.phase = .singing
@@ -458,6 +500,7 @@ final class NotchKaraokeService: ObservableObject {
         let position = played ? clock.position(at: ProcessInfo.processInfo.systemUptime) ?? clock.elapsed : nil
         guard let playback,
               !NotchKaraokeSupport.isOver(playback, song: song, position: position, duration: length) else {
+            songOver = true
             finish()
             return
         }
@@ -467,8 +510,12 @@ final class NotchKaraokeService: ObservableObject {
             self.song = NotchKaraokeSupport.song(of: playback)
             lastSong = self.song
         }
-        if artist.isEmpty { artist = (playback.track.artist ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
-        if let data = playback.track.artworkData { cover = data }
+        // The cover is the one the player shows for this song now: the one
+        // a song starts with can still be the last song's.
+        let named = (playback.track.artist ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !named.isEmpty { artist = named }
+        cover = playback.track.artworkData
+        shownCover = NotchMusicService.shared.artwork
         length = NotchKaraokeSupport.length(length, after: playback, song: self.song ?? song, position: position)
         clock = NotchKaraokeSupport.clock(for: playback)
         if clock.playing { played = true }

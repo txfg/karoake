@@ -16,14 +16,14 @@ struct NotchKaraokeView: View {
 
     var body: some View {
         Group {
-            switch service.phase {
-            case .starting, .singing:
+            // A take that began by itself shows nothing until it is sung:
+            // the last result stays, or the invitation to sing, which is
+            // also where a press that began nothing says why.
+            if service.isSinging, service.engaged {
                 singing
-            case .finished:
-                if let result = service.result {
-                    NotchKaraokeResultView(result: result, again: service.start, close: close)
-                }
-            case .idle:
+            } else if let result = service.result, service.trouble == nil {
+                NotchKaraokeResultView(result: result, best: service.best, again: service.start, close: close)
+            } else {
                 if permissions.microphone == .denied {
                     NotchEmptyView(symbol: "mic.slash", message: text.needsMicrophone) {
                         HStack(spacing: 8) {
@@ -33,16 +33,16 @@ struct NotchKaraokeView: View {
                         }
                     }
                 } else {
-                    VStack(spacing: 0) {
-                        NotchEmptyView(symbol: symbol, message: message) {
-                            HStack(spacing: 8) {
-                                NotchPillButton(title: text.start, prominent: true, action: service.start)
-                                closeButton
+                    // The best take is shown where there is room under the
+                    // invitation for it.
+                    ViewThatFits(in: .vertical) {
+                        if let best = service.best {
+                            VStack(spacing: 0) {
+                                invitation
+                                NotchKaraokeBestView(best: best, cover: service.bestCover, text: text)
                             }
                         }
-                        if let best = service.best {
-                            NotchKaraokeBestView(best: best, cover: service.bestCover, text: text)
-                        }
+                        invitation
                     }
                 }
             }
@@ -63,8 +63,17 @@ struct NotchKaraokeView: View {
         }
     }
 
+    private var invitation: some View {
+        NotchEmptyView(symbol: symbol, message: message) {
+            HStack(spacing: 8) {
+                NotchPillButton(title: text.start, prominent: true, action: service.start)
+                closeButton
+            }
+        }
+    }
+
     @ViewBuilder private var closeButton: some View {
-        if let close { NotchPillButton(title: l10n.s.menuClose, action: close) }
+        if let close { NotchIconButton(symbol: "xmark", title: l10n.s.menuClose, action: close) }
     }
 
     private var symbol: String {
@@ -81,6 +90,7 @@ struct NotchKaraokeView: View {
         ViewThatFits(in: .vertical) {
             if !reduceMotion { singing(pictured: true) }
             singing(pictured: false)
+            singing(pictured: false, counted: false)
         }
         .padding(.top, 6)
         // The voice is only followed while it is here to be seen.
@@ -88,7 +98,7 @@ struct NotchKaraokeView: View {
         .onDisappear { service.watchMeter(false) }
     }
 
-    private func singing(pictured: Bool) -> some View {
+    private func singing(pictured: Bool, counted: Bool = true) -> some View {
         VStack(spacing: 10) {
             // Beside the picture the words keep one height, a verse over the
             // next, so that the picture does not come and go with them.
@@ -100,12 +110,21 @@ struct NotchKaraokeView: View {
                 NotchKaraokeLaneView(meter: service.meter)
                     .frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity)
                     .overlay(alignment: .topLeading) {
-                        NotchKaraokeCount(meter: service.meter, text: text).padding(.horizontal, 8).padding(.top, 5)
+                        // On a plate, so the picture under it does not run
+                        // through the numbers.
+                        NotchKaraokeCount(meter: service.meter, text: text)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(.black.opacity(0.5), in: Capsule())
+                            .padding(5)
                     }
+            } else if counted {
+                // Without the picture the count has a row to itself.
+                NotchKaraokeCount(meter: service.meter, text: text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 10) {
                 NotchKaraokeMeterView(meter: service.meter, text: text)
-                if !pictured { NotchKaraokeCount(meter: service.meter, text: text) }
                 Spacer(minLength: 0)
                 NotchPillButton(title: text.finish, prominent: true, action: service.finish)
                 closeButton
@@ -219,11 +238,12 @@ struct NotchKaraokeCount: View {
         return HStack(spacing: 7) {
             if let hit = tally.last {
                 Text(NotchKaraokeSupport.word(for: hit, strings: text))
-                    .font(.system(size: 12, weight: .heavy))
+                    .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Self.colour(hit))
-                    // Each call is a new word, so the same one twice pops twice.
+                    // Each call is a new word, so the same one twice pops
+                    // twice, more quietly out on the desktop than on the page.
                     .id(tally.judged)
-                    .transition(reduceMotion ? .opacity : .scale(scale: 1.7).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .scale(scale: plated ? 1.3 : 1.7).combined(with: .opacity))
             }
             if tally.combo > 1 {
                 Text("\(tally.combo) \(text.combo)")
@@ -233,10 +253,10 @@ struct NotchKaraokeCount: View {
             }
             if tally.multiplier > 1 {
                 Text("×\(tally.multiplier)")
-                    .font(.system(size: 11, weight: .heavy))
+                    .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Self.heat(tally.multiplier))
                     .padding(.horizontal, 5)
-                    .background(Self.heat(tally.multiplier).opacity(0.2), in: Capsule())
+                    .background(Color.yellow.opacity(0.18), in: Capsule())
             }
             Text(tally.points.formatted())
                 .font(.system(size: 13, weight: .bold))
@@ -254,20 +274,16 @@ struct NotchKaraokeCount: View {
 
     static func colour(_ hit: NotchKaraokeHit) -> Color {
         switch hit {
-        case .perfect: return Color(hue: 0.12, saturation: 0.8, brightness: 1)
-        case .great: return Color(hue: 0.36, saturation: 0.6, brightness: 0.95)
-        case .good: return Color(hue: 0.53, saturation: 0.55, brightness: 1)
+        case .perfect: return .yellow
+        case .great: return .green
+        case .good: return .cyan
         case .miss: return Color.white.opacity(0.4)
         }
     }
 
-    /// A combo's multiplier warms as it grows.
+    /// A combo's multiplier brightens as it grows.
     private static func heat(_ multiplier: Int) -> Color {
-        switch multiplier {
-        case 4...: return Color(hue: 0.95, saturation: 0.7, brightness: 1)
-        case 3: return Color(hue: 0.07, saturation: 0.8, brightness: 1)
-        default: return Color(hue: 0.12, saturation: 0.8, brightness: 1)
-        }
+        Color.yellow.opacity(multiplier >= 4 ? 1 : multiplier == 3 ? 0.85 : 0.7)
     }
 }
 
@@ -299,7 +315,7 @@ private struct NotchKaraokeLaneView: View {
         .accessibilityHidden(true)
     }
 
-    private static let gold = Color(hue: 0.12, saturation: 0.8, brightness: 1)
+    private static let gold = Color.yellow
 
     private static func draw(_ trace: NotchKaraokeTrace, combo: Int, at now: Double,
                              in context: inout GraphicsContext, size: CGSize) {
@@ -325,9 +341,10 @@ private struct NotchKaraokeLaneView: View {
         }
         if let aim {
             var arrow = Path()
-            arrow.move(to: CGPoint(x: size.width - 1, y: aim - 5))
-            arrow.addLine(to: CGPoint(x: size.width - 8, y: aim))
-            arrow.addLine(to: CGPoint(x: size.width - 1, y: aim + 5))
+            // Larger than the voice's dot, which is drawn over it on the note.
+            arrow.move(to: CGPoint(x: size.width - 1, y: aim - 7))
+            arrow.addLine(to: CGPoint(x: size.width - 11, y: aim))
+            arrow.addLine(to: CGPoint(x: size.width - 1, y: aim + 7))
             arrow.closeSubpath()
             context.fill(arrow, with: .color(Color.white.opacity(0.9)))
         }
@@ -444,6 +461,8 @@ private struct NotchKaraokeBestView: View {
 /// how its stretches landed, and the few remarks it earned.
 private struct NotchKaraokeResultView: View {
     let result: NotchKaraokeResult
+    /// The best take there has been, to hold this one against.
+    var best: NotchKaraokeBest?
     let again: () -> Void
     var close: (() -> Void)?
     @ObservedObject private var l10n = L10n.shared
@@ -455,7 +474,7 @@ private struct NotchKaraokeResultView: View {
             HStack(alignment: .center, spacing: 12) {
                 if let score = result.report.score {
                     Text(result.points.formatted())
-                        .font(.system(size: 24, weight: .heavy))
+                        .font(.system(size: 24, weight: .bold))
                         .monospacedDigit()
                         .accessibilityLabel("\(text.points) \(result.points)")
                     VStack(alignment: .leading, spacing: 2) {
@@ -469,7 +488,7 @@ private struct NotchKaraokeResultView: View {
                 }
                 Spacer(minLength: 0)
                 NotchPillButton(title: text.again, prominent: true, action: again)
-                if let close { NotchPillButton(title: l10n.s.menuClose, action: close) }
+                if let close { NotchIconButton(symbol: "xmark", title: l10n.s.menuClose, action: close) }
             }
             if let score = result.report.score {
                 HStack(alignment: .center, spacing: 16) {
@@ -509,9 +528,17 @@ private struct NotchKaraokeResultView: View {
                 .monospacedDigit()
                 .lineLimit(1)
             }
-            if !result.title.isEmpty {
-                Text(result.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            HStack(spacing: 10) {
+                if !result.title.isEmpty { Text(result.title).truncationMode(.tail) }
+                Spacer(minLength: 0)
+                // What there is to beat, unless this take just became it.
+                if let best, !result.newBest {
+                    Text("\(text.best) \(best.points.formatted())").monospacedDigit().layoutPriority(1)
+                }
             }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
             ScrollView {
                 VStack(alignment: .leading, spacing: 5) {
                     ForEach(remarks, id: \.self) { remark in

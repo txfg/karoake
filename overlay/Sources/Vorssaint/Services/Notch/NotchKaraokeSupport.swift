@@ -58,6 +58,11 @@ enum NotchKaraokeSupport {
 
     /// Whether a take starts by itself with each song, and not only when it
     /// is asked for.
+    /// A microphone just opened for a song is not opened again at once.
+    static let autoPause = 3.0
+    /// A take joined late counts the line being sung when it was.
+    static let joinLead = 5.0
+
     static func isAuto(in defaults: UserDefaults = .standard) -> Bool {
         isEnabled(in: defaults) && defaults.bool(forKey: DefaultsKey.notchKaraokeAuto)
     }
