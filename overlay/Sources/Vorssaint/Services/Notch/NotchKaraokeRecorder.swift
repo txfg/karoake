@@ -8,8 +8,8 @@ import CoreAudio
 /// through on. Each buffer is turned into a pitch as it arrives and let go.
 /// No sound is kept, written or sent, only the take's list of notes.
 final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
-    /// What the take just heard of the voice and of the song, fifteen times
-    /// a second while something is watching, on the main queue.
+    /// What the take just heard of the voice and of the song, up to fifteen
+    /// times a second while something is watching, on the main queue.
     var onHeard: ((NotchKaraokeGlimpse) -> Void)?
     /// The microphone stopped by itself, or the take is as long as one may
     /// be. Said on the main queue.

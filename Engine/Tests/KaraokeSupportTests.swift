@@ -169,11 +169,21 @@ final class KaraokeSupportTests: XCTestCase {
         XCTAssertEqual(song("The Example Band - Paper Lanterns (Official Music Video)", "The Example Band"),
                        "The Example Band / Paper Lanterns")
         XCTAssertEqual(song("Paper Lanterns [Official Video] (4K)", "The Example Band"), "The Example Band / Paper Lanterns")
-        XCTAssertEqual(song("Paper Lanterns (Lyrics)", "TheExampleBandVEVO"), "TheExampleBand / Paper Lanterns")
+        // A channel's run-together name is taken apart, or the name's own spelling is used.
+        XCTAssertEqual(song("Paper Lanterns (Lyrics)", "TheExampleBandVEVO"), "The Example Band / Paper Lanterns")
+        XCTAssertEqual(song("The Example Band - Paper Lanterns", "TheExampleBandVEVO"), "The Example Band / Paper Lanterns")
+        XCTAssertNil(song("Paper Lanterns", "Revevo"))
+        // Said without brackets, in other brackets, or around a quoted name.
+        XCTAssertEqual(song("The Example Band - Paper Lanterns | Official Music Video", "The Example Band"),
+                       "The Example Band / Paper Lanterns")
+        XCTAssertEqual(song("The Example Band - Paper Lanterns - Official Video", "Some Label"), "The Example Band / Paper Lanterns")
+        XCTAssertEqual(song("Paper Lanterns【Official Video】", "The Example Band"), "The Example Band / Paper Lanterns")
+        XCTAssertEqual(song("「夜の灯」 Official Music Video", "The Example Band"), "The Example Band / 夜の灯")
+        XCTAssertEqual(song("Paper Lanterns (Offizielles Musikvideo)", "The Example Band"), "The Example Band / Paper Lanterns")
         XCTAssertEqual(song("Paper Lanterns – The Example Band", "The Example Band - Topic"), "The Example Band / Paper Lanterns")
         // A channel that is not the artist: the name is taken at its word, once it calls itself a video.
         XCTAssertEqual(song("The Example Band - Paper Lanterns (Official Audio)", "Some Label"), "The Example Band / Paper Lanterns")
-        XCTAssertEqual(song("Canción — Bánd (Vídeo Oficial)", "band"), "band / Canción")
+        XCTAssertEqual(song("Canción — Bánd (Vídeo Oficial)", "band"), "Bánd / Canción")
         // Another recording keeps its name, and so finds no album's words.
         XCTAssertEqual(song("The Example Band - Paper Lanterns (Live at the Hall)", "The Example Band"),
                        "The Example Band / Paper Lanterns (Live at the Hall)")
@@ -185,6 +195,10 @@ final class KaraokeSupportTests: XCTestCase {
         XCTAssertNil(song("Symphony No. 5 - Allegro", "An Orchestra"))
         XCTAssertNil(song("Paper Lanterns (Remastered 2011)", "The Example Band"))
         XCTAssertNil(song("(Official Video)", "The Example Band"))
+        XCTAssertNil(song("Paper Lanterns ", " The Example Band"))
+        // One such word after a dash may be the song's own name.
+        XCTAssertNil(song("Paper Lanterns - Video", "Somebody"))
+        XCTAssertNil(song("Don't Stop Believin'", "The Example Band"))
         XCTAssertNil(song("", ""))
     }
 }

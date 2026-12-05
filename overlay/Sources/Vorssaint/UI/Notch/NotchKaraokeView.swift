@@ -9,6 +9,7 @@ struct NotchKaraokeView: View {
     @ObservedObject private var service = NotchKaraokeService.shared
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var l10n = L10n.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var text: NotchKaraokeStrings { FeatureStrings.notchKaraoke(l10n.language) }
 
     var body: some View {
@@ -56,9 +57,10 @@ struct NotchKaraokeView: View {
     }
 
     private var singing: some View {
-        // The picture of the voice gives way first where the page is short.
+        // The picture of the voice gives way first where the page is short,
+        // and is left out where motion is to be spared: it only ever moves.
         ViewThatFits(in: .vertical) {
-            singing(pictured: true)
+            if !reduceMotion { singing(pictured: true) }
             singing(pictured: false)
         }
         .padding(.top, 6)
@@ -78,8 +80,7 @@ struct NotchKaraokeView: View {
                     .frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity)
             }
             HStack(spacing: 10) {
-                NotchKaraokeMeterView(meter: service.meter)
-                    .accessibilityLabel(text.listening)
+                NotchKaraokeMeterView(meter: service.meter, text: text)
                 Spacer(minLength: 0)
                 NotchPillButton(title: text.finish, prominent: true, action: service.finish)
             }
@@ -99,7 +100,7 @@ private struct NotchKaraokeLyrics: View {
 
     var body: some View {
         if let words = lyrics.lyrics, !words.instrumental, !words.lines.isEmpty {
-            if lyrics.fitted { NotchKaraokeVerses() } else { note(text.videoWords).font(.callout) }
+            if lyrics.fitted { NotchKaraokeVerses() } else { note(text.videoHint).font(.callout) }
         } else if lyrics.state == .loading {
             ProgressView().controlSize(.small)
         } else if lyrics.state == .consent {
@@ -129,6 +130,7 @@ private struct NotchKaraokeLyrics: View {
 /// when flat and right of it when sharp. There is no dot without a voice.
 private struct NotchKaraokeMeterView: View {
     @ObservedObject var meter: NotchKaraokeMeter
+    let text: NotchKaraokeStrings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private static let width: CGFloat = 96
 
@@ -154,6 +156,14 @@ private struct NotchKaraokeMeterView: View {
         }
         .animation(reduceMotion ? nil : .linear(duration: 0.08), value: meter.lean)
         .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text.listening)
+        .accessibilityValue(spoken)
+    }
+
+    /// The dot in words, for whoever cannot see it: said only off the note.
+    private var spoken: String {
+        guard meter.voiced, !meter.on else { return "" }
+        return String(format: meter.lean < 0 ? text.feedbackFlat : text.feedbackSharp, Int(abs(meter.lean)))
     }
 }
 
@@ -165,10 +175,9 @@ private struct NotchKaraokeLaneView: View {
     /// Watched for whether the take is being heard. The picture itself is
     /// read as it is drawn, on the timeline's clock, which stops with the song.
     @ObservedObject var meter: NotchKaraokeMeter
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: reduceMotion ? 0.25 : 1.0 / 30, paused: !meter.moving)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !meter.moving)) { timeline in
             Canvas { context, size in
                 // Named so that each tick of the timeline draws again.
                 _ = timeline.date
@@ -203,10 +212,14 @@ private struct NotchKaraokeLaneView: View {
         var on = Path()
         var off = Path()
         var last: NotchKaraokeTrace.Point?
+        // The voice is drawn in the picture's one octave, as the song's
+        // notes are, and the line is broken where it steps over the edge.
         for point in trace.voice {
-            let place = CGPoint(x: x(point.time), y: y(point.note))
-            if let last, NotchKaraokeTrace.carries(last, point) {
-                let from = CGPoint(x: x(last.time), y: y(last.note))
+            let height = trace.place(point.note)
+            let place = CGPoint(x: x(point.time), y: y(height))
+            if let last, NotchKaraokeTrace.carries(last, point),
+               abs(trace.place(last.note) - height) < NotchKaraokeTrace.carried.semitones {
+                let from = CGPoint(x: x(last.time), y: y(trace.place(last.note)))
                 if point.on {
                     on.move(to: from)
                     on.addLine(to: place)
@@ -220,11 +233,12 @@ private struct NotchKaraokeLaneView: View {
             }
             last = point
         }
-        let line = StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round)
-        context.stroke(off, with: .color(Color.orange), style: line)
-        context.stroke(on, with: .color(Color.white), style: line)
+        // Off the note is thinner as well as orange, for eyes that tell
+        // the two colours apart poorly.
+        context.stroke(off, with: .color(Color.orange), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+        context.stroke(on, with: .color(Color.white), style: StrokeStyle(lineWidth: 2.8, lineCap: .round, lineJoin: .round))
         if let latest = trace.latest(at: now) {
-            let dot = CGRect(x: x(latest.time) - 4, y: y(latest.note) - 4, width: 8, height: 8)
+            let dot = CGRect(x: x(latest.time) - 4, y: y(trace.place(latest.note)) - 4, width: 8, height: 8)
             context.fill(Path(ellipseIn: dot), with: .color(latest.on ? Color.white : Color.orange))
         }
     }

@@ -417,7 +417,7 @@ final class KaraokeEngineTests: XCTestCase {
         ]
         for language in AppLanguage.allCases {
             let children = Mirror(reflecting: FeatureStrings.notchKaraoke(language)).children
-            XCTAssertEqual(children.count, 39)
+            XCTAssertEqual(children.count, 40)
             for child in children {
                 guard let value = child.value as? String, let label = child.label else { return XCTFail("a string") }
                 XCTAssertFalse(value.isEmpty || value.contains("—"), "\(language.rawValue).\(label)")

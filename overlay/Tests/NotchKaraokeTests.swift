@@ -221,7 +221,7 @@ enum NotchKaraokeTests {
     }
 
     private static func videos(_ suite: TestSuite) {
-        func found(_ records: [[String: Any]], for song: NotchMusicIdentity) -> (lyrics: NotchLyrics, slack: Double)? {
+        func found(_ records: [[String: Any]], for song: NotchMusicIdentity) -> (lyrics: NotchLyrics, borrowed: Bool)? {
             (try? JSONSerialization.data(withJSONObject: records)).flatMap { NotchLyricsSupport.videoLyrics(in: $0, for: song) }
         }
         // A music video as a browser names it: 4:32, where the album's song is 4:09.
@@ -240,10 +240,14 @@ enum NotchKaraokeTests {
         suite.expect(NotchLyricsSupport.videoSong(of: song) == nil, "a song's own name is no video's")
         let borrowed = found([album, record("Paper Lanterns", "Somebody Else", "Covers", 250),
                               record("Paper Lanterns", "The Example Band", "Lanterns", 248, timed: false)], for: song)
-        suite.expect(borrowed?.slack == 23 && borrowed?.lyrics.lines.count == 3,
-                     "the album's timed words are borrowed for its video, and how far apart the two run is kept")
-        suite.expect(found([record("Paper Lanterns", "The Example Band", "Lanterns", 271), album], for: song)?.slack == 0,
+        suite.expect(borrowed?.borrowed == true && borrowed?.lyrics.lines.count == 3,
+                     "the album's timed words are borrowed for its video")
+        suite.expect(found([record("Paper Lanterns", "The Example Band", "Lanterns", 271), album], for: song)?.borrowed == false,
                      "a recording of the video's own length is taken as it is")
+        let untimed = record("Paper Lanterns", "The Example Band", "Lanterns", 272, timed: false)
+        suite.expect(found([untimed, album], for: song)?.borrowed == true
+                     && found([untimed], for: song).map { !$0.borrowed && $0.lyrics.lines.isEmpty } == true,
+                     "unless it has no times and another has: words to follow are worth more than words to read")
         suite.expect(found([record("Paper Lanterns", "The Example Band", "Lanterns", 249, timed: false)], for: song) == nil
                      && found([record("Paper Lanterns", "The Example Band", "Lanterns", 90)], for: song) == nil
                      && found([record("Other Song", "The Example Band", "Lanterns", 249)], for: song) == nil,
@@ -286,7 +290,7 @@ enum NotchKaraokeTests {
         for language in AppLanguage.allCases {
             let text = FeatureStrings.notchKaraoke(language)
             let strings = Mirror(reflecting: text).children.compactMap { $0.value as? String }
-            suite.expect(strings.count == 39 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
+            suite.expect(strings.count == 40 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
                          "karaoke has complete user-facing strings in \(language.rawValue)")
             if language != .enUS {
                 suite.expect(text.description != english.description && text.hint != english.hint

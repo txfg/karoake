@@ -86,6 +86,16 @@ final class KaraokeTraceTests: XCTestCase {
         XCTAssertEqual(Double(leans[leans.count / 2]), 40, accuracy: 12)
     }
 
+    func testAVoiceWaveringBetweenTwoNotesIsOnNeither() {
+        // Halfway between the scale's notes, with a little vibrato: a moment
+        // nearer the one above and a moment nearer the one below do not
+        // average out to a voice that is on a note.
+        let take = Stage.perform(microphone: Stage.voice(vibrato: 15) { Stage.note(at: $0).map { $0 + 0.5 } }, song: nil)
+        let seen = watch(take)
+        XCTAssertGreaterThan(seen.drawn(take), 20)
+        XCTAssertLessThan(seen.on, 0.25, "\(seen.on)")
+    }
+
     func testThePictureKeepsItsLastSecondsAndFollowsTheVoice() {
         // A voice well above where the picture starts.
         let take = Stage.perform(microphone: Stage.voice { Stage.note(at: $0).map { $0 + 12 } })
@@ -98,6 +108,15 @@ final class KaraokeTraceTests: XCTestCase {
         XCTAssertFalse(notes.isEmpty)
         for note in notes {
             XCTAssertLessThanOrEqual(abs(note - trace.centre), NotchKaraokeTrace.reach, "the voice is inside the picture")
+        }
+        // Wherever it is sung, a note has its one place in the picture's
+        // octave, beside the song's note of its name.
+        for note: Float in [33, 57, 62.4, 81, 96] {
+            let place = trace.place(note)
+            XCTAssertGreaterThanOrEqual(place, trace.centre - NotchKaraokeTrace.reach)
+            XCTAssertLessThan(place, trace.centre + NotchKaraokeTrace.reach)
+            XCTAssertEqual((place - note) / 12, ((place - note) / 12).rounded(), accuracy: 0.001)
+            XCTAssertEqual(place, trace.note(for: Double(note) * 100), accuracy: 0.001)
         }
         // No note is drawn that did not last: every point has a neighbour.
         for (index, point) in trace.voice.enumerated() {

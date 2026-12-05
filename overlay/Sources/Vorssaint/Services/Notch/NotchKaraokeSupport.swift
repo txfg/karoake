@@ -147,44 +147,78 @@ enum NotchKaraokeSupport {
     /// be these words for the bracket to go. "Live", "remix", "acoustic" and
     /// the like are not among them: those are other recordings, whose words
     /// and timing the album's are not.
-    private static let videoWords: Set<String> = [
+    private static let videoMarks: Set<String> = [
         "official", "oficial", "officiel", "officielle", "offizielles", "offizielle", "ufficiale", "music", "musical",
-        "video", "vídeo", "videoclip", "clip", "audio", "lyric", "lyrics", "letra", "visualizer", "visualiser",
-        "mv", "hd", "hq", "4k", "официальный", "официальное", "клип", "видео", "公式", "官方", "官方mv", "뮤직비디오",
+        "video", "vídeo", "videoclip", "musikvideo", "clip", "audio", "lyric", "lyrics", "letra", "visualizer",
+        "visualiser", "mv", "hd", "hq", "4k", "explicit", "remastered", "официальный", "официальное",
+        "клип", "видео", "公式", "官方", "官方mv", "뮤직비디오",
     ]
+
+    private static func words(of text: Substring) -> [String] {
+        text.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+    }
+
+    /// Whether `text` says only that this is a video, in at least so many words.
+    private static func marks(_ text: Substring, atLeast count: Int = 1) -> Bool {
+        let words = words(of: text)
+        return words.count >= count && words.allSatisfy(videoMarks.contains)
+    }
 
     /// The song a video is of, read from how videos are named: "Artist -
     /// Title (Official Video)". Nil for a name that says nothing of the kind,
     /// as every track from a music app does, and then nothing more is looked
-    /// up for it.
+    /// up for it. A name read wrongly only finds nothing.
     static func videoSong(title: String, artist: String) -> (title: String, artist: String)? {
-        var name = title
+        let given = (title: title.trimmingCharacters(in: .whitespacesAndNewlines),
+                     artist: artist.trimmingCharacters(in: .whitespacesAndNewlines))
+        var name = given.title
         var marked = false
-        if let brackets = try? NSRegularExpression(pattern: #"\s*[\(\[]([^\(\)\[\]]*)[\)\]]"#) {
-            for match in brackets.matches(in: title, range: NSRange(title.startIndex..., in: title)).reversed() {
-                guard let whole = Range(match.range, in: name), let inside = Range(match.range(at: 1), in: name) else { continue }
-                let words = name[inside].lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted)
-                    .filter { !$0.isEmpty }
-                guard !words.isEmpty, words.allSatisfy(videoWords.contains) else { continue }
+        if let brackets = try? NSRegularExpression(pattern: #"\s*[\(\[【（［]([^\(\)\[\]【】（）［］]*)[\)\]】）］]"#) {
+            for match in brackets.matches(in: name, range: NSRange(name.startIndex..., in: name)).reversed() {
+                guard let whole = Range(match.range, in: name), let inside = Range(match.range(at: 1), in: name),
+                      marks(name[inside]) else { continue }
                 name.removeSubrange(whole)
+                marked = true
+            }
+        }
+        // The same said without brackets, after the name: "| Official Video".
+        // After a dash it takes two such words, for one may be a song's name.
+        let parts = try? NSRegularExpression(pattern: #"\s+[|｜\-–—]\s+"#)
+        while let last = parts?.matches(in: name, range: NSRange(name.startIndex..., in: name)).last,
+              let cut = Range(last.range, in: name),
+              marks(name[cut.upperBound...], atLeast: name[cut].contains { "|｜".contains($0) } ? 1 : 2) {
+            name = String(name[..<cut.lowerBound])
+            marked = true
+        }
+        // Or around it, the song's name in quotes: 「Title」 Official MV.
+        if let quoted = name.range(of: #"[「『“"'][^「」『』“”"']+[」』”"']"#, options: .regularExpression) {
+            let around = name[..<quoted.lowerBound] + " " + name[quoted.upperBound...]
+            if marks(around) {
+                name = String(name[quoted].dropFirst().dropLast())
                 marked = true
             }
         }
         name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         // A channel's name stands where an artist's would.
-        var singer = artist.trimmingCharacters(in: .whitespacesAndNewlines)
-        for ending in [" - Topic", "VEVO"] {
-            if let range = singer.range(of: ending, options: [.anchored, .backwards, .caseInsensitive]),
-               range.lowerBound > singer.startIndex {
-                singer = String(singer[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-            }
+        var singer = given.artist
+        if let topic = singer.range(of: " - Topic", options: [.anchored, .backwards, .caseInsensitive]),
+           topic.lowerBound > singer.startIndex {
+            singer = String(singer[..<topic.lowerBound])
+        } else if singer.count > 4, singer.hasSuffix("VEVO") {
+            // Run together as such a channel's is: "TheExampleBandVEVO".
+            singer = String(singer.dropLast(4))
+                .replacingOccurrences(of: #"(?<=\p{Ll})(?=\p{Lu})"#, with: " ", options: .regularExpression)
         }
+        singer = singer.trimmingCharacters(in: .whitespacesAndNewlines)
         if let dash = name.range(of: #"\s+[-–—]\s+"#, options: .regularExpression) {
             let before = String(name[..<dash.lowerBound])
             let after = String(name[dash.upperBound...])
             if plain(before) == plain(singer) {
+                // The artist as the name spells it, which a channel may not.
+                singer = before
                 name = after
             } else if plain(after) == plain(singer) {
+                singer = after
                 name = before
             } else if marked {
                 // Only a name that called itself a video is taken apart on
@@ -194,7 +228,8 @@ enum NotchKaraokeSupport {
             }
         }
         name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, !singer.isEmpty, name != title || singer != artist else { return nil }
+        singer = singer.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !singer.isEmpty, name != given.title || singer != given.artist else { return nil }
         return (name, singer)
     }
 

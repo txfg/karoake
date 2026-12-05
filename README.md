@@ -40,11 +40,16 @@ That builds Vorssaint's separate Developer variant with karaoke in it. Then:
 3. Play a song, open the island's music page, press the microphone, **Start singing**.
 
 While you sing, the page draws the last six seconds: the notes the song is
-sounding as bars, and your voice as a line over them, white where it is on one
-of those notes and orange where it is off. The small gauge beside Finish shows
-how far the note you are holding is from the nearest one, flat to the left and
-sharp to the right. It is a picture of what was just sung, not of what comes
-next: the song is only known as it plays.
+sounding as bars, and your voice as a line over them, white and thick where it
+is on one of those notes, orange and thin where it is off. Everything is drawn
+in one octave, so your line sits beside the bar of the same note whichever
+octave you sing in. The small gauge beside Finish shows how far the note you
+are holding is from the nearest one, flat to the left and sharp to the right.
+
+It is a picture of what was just sung, not of what comes next: the song is
+only known as it plays. White means "on a note the song is sounding", which is
+kinder than the score: the score also checks that it was the right moment and
+not luck. With Reduce Motion on, the picture is left out and the gauge stays.
 
 macOS asks for the microphone on the first take, and for system audio recording
 so the song's notes can be read. A take ends with the song, when you press
@@ -64,15 +69,26 @@ island is open, hidden, showing a notice or tucked away for a fullscreen app.
 Vorssaint finds timed lyrics by title, artist and length. A video is named
 "Artist - Title (Official Video)" and often runs longer than the album track,
 so the lookup finds nothing for it. With karaoke on, such a video is looked up
-once more under the song's plain name, and the album recording's timed words
-are borrowed when its length is within two minutes of the video's.
+again under the song's plain title and artist (one or two more requests to the
+same catalog), and another recording's timed words are borrowed when it is no
+more than two minutes shorter than the video.
 
 Borrowed words do not know where the video's intro ends. Open **Lyrics** on the
-music page and tap the line being sung: the words are lined up from there, and
-the ± buttons fine-tune. Until that is done karaoke shows a hint instead of
-verses, and a take is scored on pitch and steadiness only. The line-up lasts
-while that song is the one playing. YouTube's automatic captions are not used: they are not offered
-to other apps, and they mishear sung words.
+music page and click a line the moment it starts: the words are lined up from
+there, and the ± buttons fine-tune. Until that is done no line is lit, karaoke
+shows a hint instead of verses, and a take is scored on pitch and steadiness
+only. Once lined up, clicking a line does nothing more; resetting the timing
+asks for the line-up again. It lasts while that song is the one playing.
+
+What this cannot do:
+
+- Tell the album cut from another studio recording of the same name. The one
+  nearest the video's length is taken. Live, remix and cover versions are left out.
+- Follow a video that stops the song for a scene in the middle. One line-up
+  serves the whole take, so lining up again after the scene re-times the lines
+  before it too.
+- Use YouTube's automatic captions: they are not offered to other apps, and
+  they mishear sung words.
 
 ## How it scores
 
@@ -153,9 +169,10 @@ microphone is open only from Start to the end of the take. If the Mac would
 pick a Bluetooth headset's microphone, its own or a USB one is used instead
 where there is one, because a headset drops to call quality while its
 microphone is on. Lyrics are looked up online during a take only once you have
-agreed to online lookup, on the lyrics page or on karaoke's own. A music video
-is then asked for a second time under its song's plain name, at the same
-catalog and nowhere else.
+agreed to online lookup, on the lyrics page or on karaoke's own. With karaoke
+on, a music video the lookup found nothing for is asked for again by its
+song's plain title and artist, at the same catalog and nowhere else, whether
+or not a take is running.
 
 ## Layout
 
@@ -171,11 +188,11 @@ catalog and nowhere else.
 
 | | |
 |---|---|
-| Engine and take logic, 46 tests on synthetic singers and songs (`swift test`) | passing on Linux, Swift 6.0.3 |
+| Engine and take logic, 47 tests on synthetic singers and songs (`swift test`) | passing on Linux, Swift 6.0.3 |
 | Patch applies cleanly to the pinned commit | checked |
 | Vorssaint's test source generator still runs with the new tests | checked |
 | Every changed or new Swift file parses | checked |
-| Two rounds of independent review (compile, scoring, lifecycle, performance, fit) | findings fixed or listed above |
+| Two rounds of independent review (compile, scoring, lifecycle, performance, fit), and a third of the pitch picture and borrowed words | findings fixed or listed above |
 | The app compiles, signs, installs and runs with karaoke in it (`./build.sh --dev --install`) | done once, on an Apple Silicon Mac with the macOS 26 SDK |
 | Vorssaint's own test suite passes with karaoke in it | **not yet**: `.github/workflows` here runs it on a Mac once pushed |
 | The live pitch picture, and words borrowed for a video | logic tested on Linux (the second against Vorssaint's real lyrics matcher); their drawing and the tap to line up **not yet** compiled or seen on a Mac |

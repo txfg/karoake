@@ -30,16 +30,16 @@ extension NotchLyricsSupport {
             .map { NotchMusicIdentity(track, title: $0.title, artist: $0.artist) }
     }
 
-    /// The words a catalog search holds for `song`, and how far their
-    /// recording's length is from the video's, in seconds: 0 for a recording
-    /// of the video's own length, whose timing can be taken as it is. Any
-    /// other has to bring timed lines to be worth borrowing.
-    static func videoLyrics(in data: Data, for song: NotchMusicIdentity) -> (lyrics: NotchLyrics, slack: Double)? {
-        if let own = bestLyrics(in: searchCandidates(data, for: song)) { return (own, 0) }
-        let borrowed = searchCandidates(data, for: song, durationTolerance: NotchKaraokeSupport.videoSlack)
+    /// The words a catalog search holds for `song`, and whether they are
+    /// borrowed from a recording of another length. One of the video's own
+    /// length is taken as it is. Any other has to bring timed lines to be
+    /// worth borrowing, and is then worth more than words without times.
+    static func videoLyrics(in data: Data, for song: NotchMusicIdentity) -> (lyrics: NotchLyrics, borrowed: Bool)? {
+        let own = bestLyrics(in: searchCandidates(data, for: song))
+        if let own, own.instrumental || !own.lines.isEmpty { return (own, false) }
+        let timed = searchCandidates(data, for: song, durationTolerance: NotchKaraokeSupport.videoSlack)
             .filter { !$0.lyrics.instrumental && !$0.lyrics.lines.isEmpty }
-        guard let lyrics = bestLyrics(in: borrowed),
-              let chosen = borrowed.first(where: { $0.lyrics == lyrics }) else { return nil }
-        return (lyrics, chosen.distance)
+        if let lyrics = bestLyrics(in: timed) { return (lyrics, true) }
+        return own.map { ($0, false) }
     }
 }

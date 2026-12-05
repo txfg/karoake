@@ -734,7 +734,11 @@ struct NotchKaraokeTrace {
                 held.removeAll(keepingCapacity: true)
                 length = 1
             }
-            let lean = run.reduce(0) { $0 + $1.lean } / Float(run.count)
+            // Only moments held against the same note are averaged: a voice
+            // wavering halfway between two is far from both, not on either.
+            let aimed = heard.note - heard.lean / 100
+            let same = run.filter { abs($0.note - $0.lean / 100 - aimed) < 0.3 }
+            let lean = same.reduce(0) { $0 + $1.lean } / Float(same.count)
             let point = Point(time: heard.time, note: heard.note, lean: lean, on: abs(lean) <= Self.near)
             if length < Self.lasting {
                 held.append(point)
@@ -840,8 +844,11 @@ struct NotchKaraokeTrace {
 
     /// Where a note the song sounds, known only as cents above C, falls in
     /// the picture: in the octave around the centre.
-    func note(for cents: Double) -> Float {
-        let base = Float(cents / 100)
-        return base + 12 * ((centre - Self.reach - base) / 12).rounded(.up)
+    func note(for cents: Double) -> Float { place(Float(cents / 100)) }
+
+    /// Where a sung note is drawn: in that same octave, beside the song's
+    /// note of its name, whichever octave it was sung in.
+    func place(_ note: Float) -> Float {
+        note + 12 * ((centre - Self.reach - note) / 12).rounded(.up)
     }
 }
