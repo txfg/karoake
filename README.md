@@ -139,7 +139,7 @@ agreed to online lookup, on the lyrics page or on karaoke's own.
 
 | | |
 |---|---|
-| Engine and take logic, 35 tests on synthetic singers and songs (`swift test`) | passing on Linux, Swift 6.0.3 |
+| Engine and take logic, 36 tests on synthetic singers and songs (`swift test`) | passing on Linux, Swift 6.0.3 |
 | Patch applies cleanly to the pinned commit | checked |
 | Vorssaint's test source generator still runs with the new tests | checked |
 | Every changed or new Swift file parses | checked |

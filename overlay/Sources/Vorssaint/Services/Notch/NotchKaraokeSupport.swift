@@ -81,6 +81,17 @@ enum NotchKaraokeSupport {
         return length > 0 && position >= length - 3 && next.elapsed < 3
     }
 
+    /// The song's length as a take keeps it, `kept` until now: the player's
+    /// once it says one, and its corrections after. A length that comes with
+    /// another name, or with the song gone back behind where the take last
+    /// heard it, may be the next recording's and is left alone.
+    static func length(_ kept: Double, after next: NotchPlayback, song: Song, position: Double?) -> Double {
+        guard next.duration > 0 else { return kept }
+        guard kept > 0 else { return next.duration }
+        let behind = position.map { next.elapsed < $0 - 1 } ?? false
+        return Self.song(of: next).title == song.title && !behind ? next.duration : kept
+    }
+
     /// How a reading of the song's sound came to its end.
     enum ReadEnd { case silent, unavailable, moved }
 

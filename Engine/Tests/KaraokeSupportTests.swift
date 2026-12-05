@@ -69,6 +69,22 @@ final class KaraokeSupportTests: XCTestCase {
                        "a take that never heard a position")
     }
 
+    func testATakeKeepsItsOwnSongsLength() {
+        let song = NotchKaraokeSupport.Song(title: "Song", player: 42)
+        let length = NotchKaraokeSupport.length
+        XCTAssertEqual(length(0, playback(elapsed: 5), song, nil), 200, "the first length a player says")
+        XCTAssertEqual(length(200, playback(elapsed: 51, duration: 214), song, 50), 214, "a late correction")
+        XCTAssertEqual(length(200, playback(elapsed: 51, duration: 0), song, 50), 200, "a reading without one")
+        XCTAssertEqual(length(200, playback(elapsed: 0.5, duration: 260), song, 50), 200,
+                       "the next recording's, come ahead of its name")
+        XCTAssertEqual(length(200, playback("Song (Live)", elapsed: 51, duration: 260), song, 50), 200, "another name's")
+        // Which is how the next recording is then told from this one.
+        XCTAssertTrue(NotchKaraokeSupport.isOver(playback("Song (Live)", elapsed: 1, duration: 260), song: song,
+                                                 position: 0.5, duration: 200))
+        XCTAssertTrue(NotchKaraokeSupport.isOver(playback(playing: false, elapsed: 199.5), song: song, position: 100,
+                                                 duration: 200), "paused, then left at its end")
+    }
+
     func testOnlyReadingsThatFailInARowAreCounted() {
         let failures = NotchKaraokeSupport.failures
         XCTAssertEqual(failures(1, .unavailable, 0.2, true), 2, "a reading that would not start")

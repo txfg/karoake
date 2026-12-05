@@ -37,6 +37,9 @@ final class NotchKaraokeService: ObservableObject {
     private var recorder: NotchKaraokeRecorder?
     private var song: NotchKaraokeSupport.Song?
     private var clock = NotchKaraokeClock()
+    /// The song's length as the take knows it, which the player's next
+    /// reading may already have swapped for another recording's.
+    private var length = 0.0
     private var playbackWatch: AnyCancellable?
     private var muteWatch: AnyCancellable?
     /// The take has heard its song play, and so can tell it ending.
@@ -160,7 +163,8 @@ final class NotchKaraokeService: ObservableObject {
         let current = take
         let recorder = NotchKaraokeRecorder(clock: NotchKaraokeSupport.clock(for: playback))
         recorder.onLevel = { [weak self] level, voiced in
-            guard let self, self.take == current, self.meterWatched else { return }
+            // A level heard just before a pause is not shown through it.
+            guard let self, self.take == current, self.meterWatched, self.clock.playing else { return }
             self.meter.level = level
             if self.meter.voiced != voiced { self.meter.voiced = voiced }
         }
@@ -175,6 +179,7 @@ final class NotchKaraokeService: ObservableObject {
         self.recorder = recorder
         song = NotchKaraokeSupport.song(of: playback)
         clock = NotchKaraokeSupport.clock(for: playback)
+        length = playback.duration
         readFailures = 0
         microphoneLost = false
         played = false
@@ -215,6 +220,7 @@ final class NotchKaraokeService: ObservableObject {
             // The player may have moved on while the microphone opened. The
             // take is of the song that plays now, and so are its words.
             self.song = NotchKaraokeSupport.song(of: playback)
+            self.length = playback.duration
             NotchLyricsService.shared.update(playback: playback, visible: true)
             self.phase = .singing
             NotchKaraokeStage.shared.show()
@@ -255,15 +261,17 @@ final class NotchKaraokeService: ObservableObject {
     private func playbackChanged(_ playback: NotchPlayback?) {
         guard phase == .singing, let song, let recorder else { return }
         // A take begun on a song that is stopped, or was just changed, has
-        // nothing behind it to tell an ending by.
-        let position = played ? clock.position(at: ProcessInfo.processInfo.systemUptime) : nil
+        // nothing behind it to tell an ending by. A paused one is where it
+        // was left.
+        let position = played ? clock.position(at: ProcessInfo.processInfo.systemUptime) ?? clock.elapsed : nil
         guard let playback,
-              !NotchKaraokeSupport.isOver(playback, song: song, position: position, duration: clock.duration) else {
+              !NotchKaraokeSupport.isOver(playback, song: song, position: position, duration: length) else {
             finish()
             return
         }
         // A name that came late is the one the score is shown under.
         if song.title.isEmpty { self.song = NotchKaraokeSupport.song(of: playback) }
+        length = NotchKaraokeSupport.length(length, after: playback, song: self.song ?? song, position: position)
         clock = NotchKaraokeSupport.clock(for: playback)
         if clock.playing { played = true }
         recorder.follow(clock)

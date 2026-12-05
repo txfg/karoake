@@ -104,6 +104,11 @@ enum NotchKaraokeTests {
         suite.expect(!NotchKaraokeSupport.isOver(playback(playing: false, elapsed: 199.5), song: song, position: nil)
                      && NotchKaraokeSupport.isOver(playback(elapsed: 0.5, duration: 260), song: song, position: 199, duration: 200),
                      "a take waits for a stopped song to play, and ends when a longer one of the same name follows")
+        let length = NotchKaraokeSupport.length
+        suite.expect(length(0, playback(elapsed: 5), song, nil) == 200 && length(200, playback(elapsed: 51, duration: 214), song, 50) == 214
+                     && length(200, playback(elapsed: 0.5, duration: 260), song, 50) == 200
+                     && length(200, playback("Song (Live)", elapsed: 51, duration: 260), song, 50) == 200,
+                     "a take keeps its own song's length, corrections and all, and not the next recording's")
         let failures = NotchKaraokeSupport.failures
         suite.expect(failures(1, .unavailable, 0.2, true) == 2 && failures(1, .silent, 8, true) == 2
                      && failures(1, .silent, 8, false) == 1 && failures(3, .moved, 2, true) == 3

@@ -96,6 +96,11 @@ final class NotchKaraokeStage {
             if panel?.isVisible == true { panel?.orderOut(nil) }
             return
         }
+        // A score with next to none of its stay left does not come back for it.
+        if let stay = self.stay, panel?.isVisible != true, deadline - ProcessInfo.processInfo.systemUptime < min(1, stay) {
+            hide()
+            return
+        }
         let panel = panel ?? makePanel()
         self.panel = panel
         // No wider than the display the island is on.
