@@ -88,7 +88,7 @@ final class KaraokeEngineTests: XCTestCase {
         XCTAssertLessThan(flat.offset, -20, "a note sung under E is reported flat")
         XCTAssertGreaterThan(flat.offset, -60)
         let silence = [Float](repeating: 0, count: 4_096)
-        XCTAssertNil(silence.withUnsafeBufferPointer { reference.chroma(of: $0, at: 0) }, "silence sounds no note")
+        XCTAssertEqual(silence.withUnsafeBufferPointer { reference.chroma(of: $0, at: 0) }?.notes, [], "silence sounds no note")
     }
 
     // MARK: Whole performances
@@ -123,8 +123,48 @@ final class KaraokeEngineTests: XCTestCase {
             let report = Stage.report(microphone: silent, bleed: bleed)
             describe("silent bleed \(bleed)", report)
             XCTAssertNil(report.score, "the song alone earns no score at bleed \(bleed)")
-            XCTAssertEqual(NotchKaraokeFeedback.bullets(for: report, strings: english), [english.feedbackTooShort])
+            XCTAssertEqual(NotchKaraokeFeedback.bullets(for: report, strings: english),
+                           [bleed > 0 ? english.feedbackDrowned : english.feedbackTooShort])
         }
+    }
+
+    func testASongThatRisesAndFallsIsNotTakenForASinger() {
+        let silent = [Float](repeating: 0, count: Int(Stage.duration * Stage.rate))
+        let records = [("its singer alone", Stage.record(band: 0, drums: false)),
+                       ("chopped chords", Stage.record(staccato: true)),
+                       ("a quiet band", Stage.record(band: 0.3, drums: false))]
+        for (name, record) in records {
+            for bleed: Float in [0.1, 0.3, 1] {
+                let report = Stage.report(microphone: silent, song: record, bleed: bleed)
+                XCTAssertNil(report.score, "\(name) alone earns no score at bleed \(bleed)")
+            }
+        }
+    }
+
+    func testASingerOverTheSpeakersIsHeardUntilTheSongDrownsThem() {
+        let voice = Stage.voice(vibrato: 20) { Stage.note(at: $0 - 0.08) }
+        let heard = Stage.report(microphone: voice, bleed: 0.3)
+        describe("speakers up", heard)
+        XCTAssertGreaterThanOrEqual(heard.score ?? 0, 85)
+        let wrong = Stage.report(microphone: Stage.voice { Stage.note(at: $0 - 0.08).map { $0 + 1 } }, bleed: 0.3)
+        XCTAssertLessThanOrEqual(wrong.score ?? 100, 10, "the speakers do not sing for a singer on the wrong notes")
+        let drowned = Stage.report(microphone: voice, bleed: 1)
+        describe("speakers loud", drowned)
+        XCTAssertNil(drowned.score)
+        XCTAssertEqual(NotchKaraokeFeedback.bullets(for: drowned, strings: english), [english.feedbackDrowned])
+    }
+
+    func testSingingWithHardlyABreathIsStillHeard() {
+        // The tune with no gap between its lines, and a fifth of a second
+        // of breath every four.
+        let tune: (Double) -> Double? = { time in
+            guard time >= 0, time < Stage.duration, time.truncatingRemainder(dividingBy: 4) < 3.8 else { return nil }
+            let step = Int(time / Stage.noteLength)
+            return Double(Stage.melody[(step / Stage.notesPerLine) % Stage.lineCount][step % Stage.notesPerLine])
+        }
+        let report = Stage.report(microphone: Stage.voice(vibrato: 20) { tune($0 - 0.08) }, song: Stage.record(tune: tune))
+        describe("no breath", report)
+        XCTAssertGreaterThanOrEqual(report.score ?? 0, 85)
     }
 
     func testAFlatSingerIsToldSoInCents() {
@@ -141,8 +181,8 @@ final class KaraokeEngineTests: XCTestCase {
     func testWrongNotesScoreLow() {
         let semitone = Stage.report(microphone: Stage.voice { Stage.note(at: $0 - 0.08).map { $0 + 1 } })
         describe("semitone up", semitone)
-        XCTAssertLessThanOrEqual(semitone.pitch ?? 100, 30)
-        XCTAssertLessThanOrEqual(semitone.score ?? 100, 45)
+        XCTAssertLessThanOrEqual(semitone.pitch ?? 100, 10)
+        XCTAssertLessThanOrEqual(semitone.score ?? 100, 10, "being on time does not make up for the wrong notes")
 
         var dice = Stage.Dice(state: 21)
         let wandering = (0..<200).map { _ in 50 + Double(dice.next() % 20) + dice.unit() }
@@ -154,9 +194,61 @@ final class KaraokeEngineTests: XCTestCase {
 
         let drone = Stage.report(microphone: Stage.voice { Stage.note(at: $0 - 0.08).map { _ in 55 } })
         describe("drone", drone)
-        XCTAssertLessThanOrEqual(drone.pitch ?? 100, 30)
-        XCTAssertLessThanOrEqual(drone.score ?? 100, 55)
+        XCTAssertLessThanOrEqual(drone.pitch ?? 100, 20)
+        XCTAssertLessThanOrEqual(drone.score ?? 100, 20)
         XCTAssertTrue(NotchKaraokeFeedback.bullets(for: drone, strings: english).contains(english.feedbackOffTune))
+    }
+
+    func testASongThatRepeatsItselfDoesNotRewardADrone() {
+        // Two notes back and forth over one chord, then a tune over one chord.
+        let riff: (Double) -> Double? = { time in Stage.note(at: time).map { _ in Int(time / 0.4) % 2 == 0 ? 64 : 67 } }
+        let vamp = [[48, 60, 64, 67]]
+        let riffing = Stage.record(chords: vamp, tune: riff)
+        let onIt = Stage.report(microphone: Stage.voice(vibrato: 20) { riff($0 - 0.08) }, song: riffing)
+        let humming = Stage.report(microphone: Stage.voice { Stage.note(at: $0 - 0.08).map { _ in 64 } }, song: riffing)
+        describe("riff", onIt)
+        describe("riff hummed", humming)
+        XCTAssertGreaterThanOrEqual(onIt.score ?? 0, 90)
+        XCTAssertLessThanOrEqual(humming.score ?? 100, 60)
+
+        let oneChord = Stage.record(chords: vamp)
+        let tune = Stage.report(microphone: Stage.voice(vibrato: 20) { Stage.note(at: $0 - 0.08) }, song: oneChord)
+        let root = Stage.report(microphone: Stage.voice { Stage.note(at: $0 - 0.08).map { _ in 60 } }, song: oneChord)
+        describe("one chord", tune)
+        describe("one chord hummed", root)
+        XCTAssertGreaterThanOrEqual(tune.score ?? 0, 90)
+        XCTAssertLessThanOrEqual(root.score ?? 100, 15)
+    }
+
+    func testTheSongStaysTheJudgeWhenOnlyPartOfItWasRead() {
+        var record = Stage.song
+        for index in (record.count * 45 / 100)..<record.count { record[index] = 0 }
+        let report = Stage.report(microphone: Stage.voice { Stage.note(at: $0 - 0.08).map { $0 + 1 } }, song: record)
+        describe("half read", report)
+        XCTAssertTrue(report.comparedWithSong)
+        XCTAssertLessThanOrEqual(report.pitch ?? 100, 10)
+    }
+
+    func testRemarksAgreeWithTheMarks() {
+        func bullets(_ report: NotchKaraokeReport) -> [String] { NotchKaraokeFeedback.bullets(for: report, strings: english) }
+        // Inside what the pitch forgives, so nothing to aim for.
+        let slightlyFlat = Stage.report(microphone: Stage.voice { Stage.note(at: $0 - 0.08).map { $0 - 0.15 } })
+        XCTAssertGreaterThanOrEqual(slightlyFlat.pitch ?? 0, 90)
+        XCTAssertFalse(bullets(slightlyFlat).contains { $0.contains("cents") }, "\(bullets(slightlyFlat))")
+        // Nearer the next note down than its own: off the notes, not sharp of them.
+        let farFlat = Stage.report(microphone: Stage.voice { Stage.note(at: $0 - 0.08).map { $0 - 0.75 } })
+        XCTAssertTrue(bullets(farFlat).contains { $0.hasSuffix("of notes off target") }, "\(bullets(farFlat))")
+        XCTAssertFalse(bullets(farFlat).contains { $0.contains("Weakest") || $0.contains("Best") })
+        // As late as wireless headphones can make a singer, and forgiven.
+        let forgiven = Stage.report(microphone: Stage.voice(vibrato: 20) { Stage.note(at: $0 - 0.45) })
+        XCTAssertGreaterThanOrEqual(forgiven.timing ?? 0, 95)
+        XCTAssertTrue(bullets(forgiven).contains(english.feedbackOnTime), "\(bullets(forgiven))")
+    }
+
+    func testAWideVibratoIsOnItsNote() {
+        let report = Stage.report(microphone: Stage.voice(vibrato: 80) { Stage.note(at: $0 - 0.08) })
+        describe("wide vibrato", report)
+        XCTAssertGreaterThanOrEqual(report.pitch ?? 0, 85)
     }
 
     func testALateSingerLosesTimingAndIsToldByHowMuch() {
@@ -189,8 +281,16 @@ final class KaraokeEngineTests: XCTestCase {
         XCTAssertEqual(report.linesSung, Stage.lineCount / 2)
         XCTAssertEqual(report.lines, 50)
         XCTAssertGreaterThanOrEqual(report.pitch ?? 0, 80, "the lines that were sung were sung well")
+        XCTAssertLessThanOrEqual(report.score ?? 100, 70, "and half a song is not a whole one")
+        XCTAssertGreaterThanOrEqual(report.score ?? 0, 50)
         let bullets = NotchKaraokeFeedback.bullets(for: report, strings: english)
         XCTAssertTrue(bullets.contains("Lines sung: 5 of 10"), "\(bullets)")
+
+        let opening = Stage.report(microphone: Stage.voice(vibrato: 20) { time in
+            Int(time / Stage.lineLength) < 3 ? Stage.note(at: time - 0.08) : nil
+        })
+        describe("three lines", opening)
+        XCTAssertLessThanOrEqual(opening.score ?? 100, 55)
     }
 
     func testAWaveringVoiceLosesSteadiness() {
@@ -297,7 +397,7 @@ final class KaraokeEngineTests: XCTestCase {
         ]
         for language in AppLanguage.allCases {
             let children = Mirror(reflecting: FeatureStrings.notchKaraoke(language)).children
-            XCTAssertEqual(children.count, 33)
+            XCTAssertEqual(children.count, 37)
             for child in children {
                 guard let value = child.value as? String, let label = child.label else { return XCTFail("a string") }
                 XCTAssertFalse(value.isEmpty || value.contains("—"), "\(language.rawValue).\(label)")

@@ -45,7 +45,8 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
                 running = session.isRunning
             }
             if !running { close() }
-            DispatchQueue.main.async { completion(running) }
+            let started = running
+            DispatchQueue.main.async { completion(started) }
         }
     }
 

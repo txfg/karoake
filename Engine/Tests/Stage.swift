@@ -93,27 +93,33 @@ enum Stage {
 
     /// The record: its own singer on the tune, a bass and chords under it,
     /// and a drum of noise on every beat.
-    static let song: [Float] = {
-        var mix = voice(level: 0.25, vibrato: 15) { note(at: $0) }
+    static let song = record()
+
+    /// A record with its parts turned up, down or off: `lead` is the singer's
+    /// level, `band` multiplies the chords, and `staccato` chops them short.
+    static func record(lead: Float = 0.25, band: Float = 1, chords: [[Int]] = Stage.chords, drums: Bool = true,
+                       staccato: Bool = false, tune: (Double) -> Double? = { note(at: $0) }) -> [Float] {
+        var mix = lead > 0 ? voice(level: lead, vibrato: 15, note: tune) : [Float](repeating: 0, count: Int(duration * rate))
         let count = mix.count
         var dice = Dice(state: 99)
         var phases = [Double](repeating: 0, count: 4)
         for index in 0..<count {
             let time = Double(index) / rate
             let chord = chords[Int(time / lineLength) % chords.count]
+            let gate: Float = !staccato || time.truncatingRemainder(dividingBy: 0.5) < 0.2 ? band : 0
             var sample: Float = 0
             for (voice, note) in chord.enumerated() {
                 phases[voice] += 2 * Double.pi * hertz(Double(note)) / rate
                 if phases[voice] > 2 * Double.pi * 64 { phases[voice] -= 2 * Double.pi * 64 }
                 let weight: Float = voice == 0 ? 0.12 : 0.05
-                sample += weight * Float(sin(phases[voice]) + 0.4 * sin(2 * phases[voice]) + 0.2 * sin(3 * phases[voice]))
+                sample += gate * weight * Float(sin(phases[voice]) + 0.4 * sin(2 * phases[voice]) + 0.2 * sin(3 * phases[voice]))
             }
             let beat = time.truncatingRemainder(dividingBy: 0.5)
-            let drum = beat < 0.06 ? Float((dice.unit() - 0.5) * 0.5 * (1 - beat / 0.06)) : 0
+            let drum = drums && beat < 0.06 ? Float((dice.unit() - 0.5) * 0.5 * (1 - beat / 0.06)) : 0
             mix[index] += sample + drum
         }
         return mix
-    }()
+    }
 
     /// The hiss of a room, so silence is never digital.
     static func room(_ samples: inout [Float], level: Float = 0.001, seed: UInt64 = 5) {
@@ -123,7 +129,7 @@ enum Stage {
 
     /// Plays the song and the microphone to a listener as the app would:
     /// the microphone in buffers as they fill, the song as a look at its
-    /// latest sound twenty times a second.
+    /// latest sound fifteen times a second.
     static func perform(microphone: [Float], song: [Float]? = Stage.song, bleed: Float = 0,
                         microphoneRate: Double = Stage.rate) -> NotchKaraokeTake {
         var heard = microphone
@@ -148,7 +154,7 @@ enum Stage {
                         listener.hearSong(UnsafeBufferPointer(rebasing: $0[from..<end]), sampleRate: rate, at: nextLook)
                     }
                 }
-                nextLook += 0.05
+                nextLook += 1.0 / 15
             }
             heard.withUnsafeBufferPointer {
                 _ = listener.hearVoice(UnsafeBufferPointer(rebasing: $0[start..<start + buffer]), sampleRate: rate, at: time) { $0 }

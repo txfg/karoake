@@ -23,10 +23,12 @@ enum NotchKaraokeSignal {
     /// How sure the tracker must be before a frame counts as a sung note.
     static let voicedClarity = 0.55
     /// A singer follows what they hear, and the song reaches the speaker a
-    /// moment after it is read. Each sung frame is compared with the song over
-    /// this much of the recent past, and a little ahead for a keen entry.
-    static let lagBehind = 0.45
-    static let lagAhead = 0.06
+    /// moment after it is read. How long a moment is one number for a whole
+    /// take, found among these, in seconds: the one the sung notes fit best.
+    static let lags: [Double] = [-0.05, 0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35]
+    /// Around that delay a sung frame may be this early or late and still
+    /// be held against the same notes.
+    static let lagTolerance = 0.1
     /// A song's note counts in full once it is this strong beside the frame's
     /// strongest, so a melody under a loud bass line is still the melody.
     static let fullSalience: Float = 0.6
@@ -63,9 +65,7 @@ enum NotchKaraokeSignal {
     }
 }
 
-/// A radix-two Fourier transform whose tables are built once. Accelerate
-/// would do the same work, but this arithmetic also has to run where the
-/// tests do, and at these sizes it is a rounding error of one core.
+/// A radix-two Fourier transform whose tables are built once.
 struct NotchKaraokeFFT {
     let size: Int
     private let cosines: [Float]
@@ -303,8 +303,10 @@ struct NotchKaraokeChroma {
         let strength: Float
     }
 
+    /// Empty while the song is silent.
     let notes: [Note]
-    /// The song's level in decibels relative to full scale.
+    /// The song's level over its latest moment, about as long as one sung
+    /// frame, in decibels relative to full scale.
     let level: Float
     /// When it was read, on the clock the sung frames are read on.
     let time: Double
@@ -375,7 +377,8 @@ final class NotchKaraokeReference {
         self.sampleRate = sampleRate
         fft = NotchKaraokeFFT(size: size)
         let count = fft.size
-        window = (0..<count).map { Float(0.5 - 0.5 * cos(2 * Double.pi * Double($0) / Double(count - 1))) }
+        let step = 2 * Double.pi / Double(count - 1)
+        window = (0..<count).map { (index: Int) -> Float in Float(0.5 - 0.5 * cos(step * Double(index))) }
         real = [Float](repeating: 0, count: count)
         imaginary = [Float](repeating: 0, count: count)
         magnitudes = [Float](repeating: 0, count: count / 2)
@@ -392,15 +395,17 @@ final class NotchKaraokeReference {
     }
 
     /// The notes in `samples`, whose last sample is the newest. A shorter
-    /// block is read as it is, with less to tell close notes apart. Nil for
-    /// silence, which sounds no note.
+    /// block is read as it is, with less to tell close notes apart, and nil
+    /// when it is too short to read. Silence is a reading with no notes.
     func chroma(of samples: UnsafeBufferPointer<Float>, at time: Double) -> NotchKaraokeChroma? {
         let count = fft.size
         let used = min(count, samples.count)
         guard used >= count / 4 else { return nil }
-        let level = NotchKaraokeSignal.level(of: UnsafeBufferPointer(rebasing: samples[(samples.count - used)...]))
-        guard level > 0.000_3 else { return nil }
         let start = samples.count - used
+        let latest = NotchKaraokeSignal.decibels(
+            NotchKaraokeSignal.level(of: UnsafeBufferPointer(rebasing: samples[(samples.count - count / 4)...])))
+        let silence = NotchKaraokeChroma(salience: [], level: latest, time: time)
+        guard NotchKaraokeSignal.level(of: UnsafeBufferPointer(rebasing: samples[start...])) > 0.000_3 else { return silence }
         // The taper is stretched over what there is, and the rest stays zero.
         for index in 0..<count {
             if index < used {
@@ -438,9 +443,9 @@ final class NotchKaraokeReference {
         // What every pitch class has in common is the song's noise and
         // drums. Above that floor, each stands beside the strongest.
         let floor = folded.sorted()[bins / 2]
-        guard let peak = folded.max(), peak - floor > 0.000_01 else { return nil }
+        guard let peak = folded.max(), peak - floor > 0.000_01 else { return silence }
         for bin in 0..<bins { folded[bin] = max(0, folded[bin] - floor) / (peak - floor) }
-        return NotchKaraokeChroma(salience: folded, level: NotchKaraokeSignal.decibels(level), time: time)
+        return NotchKaraokeChroma(salience: folded, level: latest, time: time)
     }
 }
 
@@ -491,9 +496,9 @@ struct NotchKaraokeClock: Equatable {
 /// held against the song once the performance is over, with all of it in hand.
 final class NotchKaraokeListener {
     /// The longest performance kept: about twenty minutes of frames, and of
-    /// the song read twenty times a second.
+    /// the song read fifteen times a second.
     static let frameLimit = 40_000
-    static let songLimit = 24_000
+    static let songLimit = 20_000
 
     private var decimator: NotchKaraokeDecimator
     private var tracker: NotchKaraokePitchTracker

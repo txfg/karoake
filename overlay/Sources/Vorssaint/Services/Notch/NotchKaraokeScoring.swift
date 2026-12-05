@@ -71,6 +71,9 @@ struct NotchKaraokeReport: Equatable, Codable {
     var weakest: Line?
     var best: Line?
     var sungSeconds = 0.0
+    /// How much of what sounded like singing was lost under the song the
+    /// microphone heard from the speakers, 0 to 100.
+    var drowned = 0
 }
 
 /// The arithmetic that turns a take into its report. It runs once, when the
@@ -79,18 +82,29 @@ struct NotchKaraokeReport: Equatable, Codable {
 /// as the right note against every other note and moment it could have been.
 enum NotchKaraokeScoring {
     /// Less singing than this is not a performance to judge.
-    static let minimumSung = 5.0
-    /// A voice counts once it stands this far above the room, and above
-    /// what the speakers put into the microphone, in decibels.
+    static let minimumSung = 8.0
+    /// A voice counts once it stands this far above the room, in decibels,
+    /// and this far above what the speakers put into the microphone.
     static let voiceMargin: Float = 8
+    static let songMargin: Float = 4
     /// Below this the microphone is hearing nothing worth a pitch.
     static let quietest: Float = -55
-    static let weights = (pitch: 0.6, timing: 0.15, lines: 0.15, steadiness: 0.1)
+    /// No room is taken to be louder than this, however little of the take
+    /// was silent.
+    static let loudestRoom: Float = -45
+    /// Pitch leads the score. Timing and steadiness together can take this
+    /// share off it, and lines left unsung this share off what remains.
+    static let craftShare = 0.3
+    static let unsungShare = 0.75
     /// Entries this far off, all the same way, are the room and not the
     /// singer: wireless headphones play late, and a lyrics file can run early.
     static let forgivenDelay = 0.3
+    /// An entry this close to the usual one is on time.
+    static let entryTolerance = 0.2
     /// A breath this long before a note makes it an entry.
     static let breath = 0.4
+    /// A song this quiet puts nothing into a microphone.
+    private static let silent: Float = -60
 
     /// How one sung frame sat against the song.
     private struct Mark {
@@ -105,31 +119,45 @@ enum NotchKaraokeScoring {
         var elsewhere: Float?
     }
 
+    /// Who the microphone heard.
+    struct Hearing {
+        /// Which frames are the singer.
+        var sung: [Bool]
+        /// How much of what sounded like singing stood no clearer of the
+        /// song than the speakers alone would, 0 to 1.
+        var drowned = 0.0
+    }
+
     static func report(take: NotchKaraokeTake, lines: [NotchKaraokeLine]) -> NotchKaraokeReport {
         var report = NotchKaraokeReport()
         let frames = take.frames
         let frameDuration = take.frameDuration
-        let songLevels = frames.map { songLevel(around: $0.time, in: take.song) }
-        let sung = sung(frames, songLevels: songLevels)
+        guard frameDuration > 0 else { return report }
+        let hearing = hearing(frames, song: take.song)
+        let sung = hearing.sung
         let voiced = frames.indices.filter { sung[$0] }
         report.sungSeconds = Double(voiced.count) * frameDuration
-        guard report.sungSeconds >= minimumSung, frameDuration > 0 else { return report }
+        report.drowned = Int((100 * hearing.drowned).rounded())
+        guard report.sungSeconds >= minimumSung else { return report }
 
         // Pitch. With the song in hand, how much better the sung notes fit
         // than wrong ones would have, counted only as far as they follow the
         // tune. Without it, how close they keep to the scale.
+        let notes = centred(frames, sung: sung)
+        let lag = lag(of: voiced, notes: notes, frames: frames, song: take.song)
         var marks = [Mark?](repeating: nil, count: frames.count)
-        for index in voiced { marks[index] = mark(frames[index], in: take.song) }
+        for index in voiced { marks[index] = mark(notes[index], at: frames[index].time - lag, in: take.song) }
         let compared = voiced.filter { marks[$0] != nil }
-        report.comparedWithSong = compared.count * 2 >= voiced.count
+        report.comparedWithSong = Double(compared.count) * frameDuration >= minimumSung
         let pitched = report.comparedWithSong ? compared : voiced
         let follows = report.comparedWithSong ? follows(pitched, marks: marks) : 1
         report.followsTune = Int((100 * follows).rounded())
         func quality(_ indices: [Int]) -> Double {
-            report.comparedWithSong ? fit(indices, marks: marks) * follows : scaleFit(indices, in: frames)
+            report.comparedWithSong ? fit(indices, marks: marks) * follows : scaleFit(indices, notes: notes)
         }
-        report.pitch = Int((100 * quality(pitched)).rounded())
-        let offsets = pitched.compactMap { offset(of: frames[$0], mark: report.comparedWithSong ? marks[$0] : nil) }
+        let pitch = quality(pitched)
+        report.pitch = Int((100 * pitch).rounded())
+        let offsets = pitched.compactMap { offset(of: notes[$0], mark: report.comparedWithSong ? marks[$0] : nil) }
         report.tuning = nearest(5, to: Double(percentile(offsets, 0.5)))
         report.onNotes = Int((100 * Double(offsets.count) / Double(pitched.count)).rounded())
 
@@ -164,12 +192,13 @@ enum NotchKaraokeScoring {
                 let forgiven = min(forgivenDelay, max(-forgivenDelay, usual))
                 let marks = delays.map { delay -> Double in
                     let off = abs(delay - forgiven)
-                    return off <= 0.2 ? 1 : max(0, 1 - (off - 0.2) / 0.8)
+                    return off <= entryTolerance ? 1 : max(0, 1 - (off - entryTolerance) / 0.8)
                 }
                 report.timing = Int((100 * marks.reduce(0, +) / Double(marks.count)).rounded())
             }
+            // Named only when one line was sung well and another was not.
             if scored.count >= 3, let weakest = scored.min(by: { $0.score < $1.score }),
-               let best = scored.max(by: { $0.score < $1.score }), best.score - weakest.score >= 15 {
+               let best = scored.max(by: { $0.score < $1.score }), best.score >= 50, best.score - weakest.score >= 15 {
                 report.weakest = weakest
                 report.best = best
             }
@@ -183,58 +212,121 @@ enum NotchKaraokeScoring {
             report.steadiness = Int((100 * min(1, max(0, (40 - waver) / 32))).rounded())
         }
 
-        var total = 0.0
-        var weight = 0.0
-        for (part, share) in [(report.pitch, weights.pitch), (report.timing, weights.timing),
-                              (report.lines, weights.lines), (report.steadiness, weights.steadiness)] {
-            guard let part else { continue }
-            total += Double(part) * share
-            weight += share
+        var total = pitch
+        let craft = [report.timing, report.steadiness].compactMap { $0 }
+        if !craft.isEmpty {
+            total *= 1 - craftShare * (1 - Double(craft.reduce(0, +)) / Double(100 * craft.count))
         }
-        report.score = weight > 0 ? Int((total / weight).rounded()) : nil
+        if report.lineCount > 0 {
+            total *= 1 - unsungShare * (1 - Double(report.linesSung) / Double(report.lineCount))
+        }
+        report.score = Int((100 * total).rounded())
         return report
     }
 
     // MARK: Who is singing
 
     /// Which frames are the singer. The room's hum sets one floor. The song
-    /// leaking from the speakers sets another: the least the microphone ever
-    /// stood above the song is how much of the song it hears, and a voice
-    /// has to rise above that.
-    static func sung(_ frames: [NotchKaraokeFrame], songLevels: [Float?]) -> [Bool] {
-        guard frames.count >= 8, songLevels.count == frames.count else { return frames.map { _ in false } }
-        let floor = percentile(frames.map(\.level), 0.1)
+    /// coming out of the speakers sets another: the least the microphone
+    /// ever stood above the song it was hearing is how much of the song it
+    /// hears, and a voice has to rise above that.
+    static func hearing(_ frames: [NotchKaraokeFrame], song: [NotchKaraokeChroma]) -> Hearing {
+        var hearing = Hearing(sung: [Bool](repeating: false, count: frames.count))
+        guard frames.count >= 8 else { return hearing }
+        let floor = min(loudestRoom, percentile(frames.map(\.level), 0.05))
+        let echo = echo(frames, song: song)
+        // The song's quietest and loudest around the moment each frame
+        // would be hearing, were it hearing the speakers.
+        var loudest = [Float?](repeating: nil, count: frames.count)
         var gaps: [Float] = []
-        for (frame, song) in zip(frames, songLevels) {
-            if let song, song > -60 { gaps.append(frame.level - song) }
+        for (index, frame) in frames.enumerated() where frame.time.isFinite {
+            let levels = song[readings(song, around: frame.time - echo)].map(\.level)
+            guard let low = levels.min(), let high = levels.max() else { continue }
+            loudest[index] = high
+            if low > silent { gaps.append(frame.level - low) }
         }
-        let leak: Float? = gaps.count >= 8 ? percentile(gaps, 0.1) : nil
-        var sung = zip(frames, songLevels).map { frame, song -> Bool in
+        let leak: Float? = gaps.count >= 30 ? percentile(gaps, 0.02) : nil
+
+        var drowned = 0
+        var clear = 0
+        for (index, frame) in frames.enumerated() {
             guard frame.note > 0, Double(frame.clarity) >= NotchKaraokeSignal.voicedClarity,
-                  frame.level > quietest, frame.level > floor + voiceMargin else { return false }
-            if let leak, let song, song > -60 { return frame.level > song + leak + voiceMargin }
-            return true
+                  frame.time.isFinite, frame.position.isFinite, frame.level.isFinite,
+                  frame.level > quietest, frame.level > floor + voiceMargin else { continue }
+            if let leak, let song = loudest[index], song > silent, frame.level <= song + leak + songMargin {
+                drowned += 1
+            } else {
+                hearing.sung[index] = true
+                clear += 1
+            }
         }
+        if drowned + clear > 0 { hearing.drowned = Double(drowned) / Double(drowned + clear) }
         // A lone frame or two is a click or a consonant, not a note.
         var index = 0
-        while index < sung.count {
-            guard sung[index] else { index += 1; continue }
+        while index < hearing.sung.count {
+            guard hearing.sung[index] else { index += 1; continue }
             var end = index
-            while end < sung.count, sung[end] { end += 1 }
-            if end - index < 3 { for blip in index..<end { sung[blip] = false } }
+            while end < hearing.sung.count, hearing.sung[end] { end += 1 }
+            if end - index < 3 { for blip in index..<end { hearing.sung[blip] = false } }
             index = end
         }
-        return sung
+        return hearing
+    }
+
+    /// How long after the song is read the microphone hears it from the
+    /// speakers, in seconds: the delay at which the two levels rise and fall
+    /// together most. With headphones on there is nothing to find, and any
+    /// answer does.
+    private static func echo(_ frames: [NotchKaraokeFrame], song: [NotchKaraokeChroma]) -> Double {
+        var best = (delay: 0.0, likeness: -Double.infinity)
+        for step in 0...12 {
+            let delay = Double(step) / 30
+            var count = 0.0
+            var sums = (voice: 0.0, song: 0.0, voices: 0.0, songs: 0.0, both: 0.0)
+            for frame in frames where frame.time.isFinite {
+                let near = readings(song, from: frame.time - delay - 0.034, to: frame.time - delay + 0.034)
+                guard let reading = song[near].first else { continue }
+                let voice = Double(max(silent, frame.level))
+                let sound = Double(max(silent, reading.level))
+                count += 1
+                sums.voice += voice
+                sums.song += sound
+                sums.voices += voice * voice
+                sums.songs += sound * sound
+                sums.both += voice * sound
+            }
+            guard count >= 30 else { continue }
+            let spread = (sums.voices - sums.voice * sums.voice / count) * (sums.songs - sums.song * sums.song / count)
+            guard spread > 0 else { continue }
+            let likeness = (sums.both - sums.voice * sums.song / count) / spread.squareRoot()
+            if likeness > best.likeness { best = (delay, likeness) }
+        }
+        return best.delay
+    }
+
+    /// Each sung frame's note with a vibrato averaged out of it: the mean of
+    /// the notes around it that belong to the same one. A voice that swings
+    /// evenly about a note is on it.
+    private static func centred(_ frames: [NotchKaraokeFrame], sung: [Bool]) -> [Float] {
+        var notes = frames.map(\.note)
+        for index in frames.indices where sung[index] {
+            let own = frames[index].note
+            var sum: Float = 0
+            var count: Float = 0
+            for near in max(0, index - 2)...min(frames.count - 1, index + 2)
+            where sung[near] && abs(frames[near].note - own) < 1.2 {
+                sum += frames[near].note
+                count += 1
+            }
+            notes[index] = sum / count
+        }
+        return notes
     }
 
     // MARK: The song around a frame
 
-    /// The song's readings a voice heard at `time` could be following. The
-    /// song reaches the ear a moment after it is read, and a singer follows
-    /// what they hear.
-    private static func readings(_ song: [NotchKaraokeChroma], around time: Double) -> Range<Int> {
-        let earliest = time - NotchKaraokeSignal.lagBehind
-        let latest = time + NotchKaraokeSignal.lagAhead
+    /// The song's readings from `earliest` to `latest`.
+    private static func readings(_ song: [NotchKaraokeChroma], from earliest: Double, to latest: Double) -> Range<Int> {
         var low = 0
         var high = song.count
         while low < high {
@@ -246,16 +338,42 @@ enum NotchKaraokeScoring {
         return low..<end
     }
 
-    /// The song's level around a moment, or nil when it was not being read.
-    private static func songLevel(around time: Double, in song: [NotchKaraokeChroma]) -> Float? {
-        song[readings(song, around: time)].map(\.level).max()
+    /// The readings a voice could be following at `time`, once the take's
+    /// delay is taken off it.
+    private static func readings(_ song: [NotchKaraokeChroma], around time: Double) -> Range<Int> {
+        readings(song, from: time - NotchKaraokeSignal.lagTolerance, to: time + NotchKaraokeSignal.lagTolerance)
     }
 
-    private static func mark(_ frame: NotchKaraokeFrame, in song: [NotchKaraokeChroma]) -> Mark? {
-        let heard = readings(song, around: frame.time)
-        guard !heard.isEmpty else { return nil }
-        let note = Double(frame.note)
-        let cents = (note - 12 * (note / 12).rounded(.down)) * 100
+    private static func cents(_ note: Float) -> Double {
+        let note = Double(note)
+        return (note - 12 * (note / 12).rounded(.down)) * 100
+    }
+
+    /// How far behind the song the singer ran, in seconds: the delay at
+    /// which their notes fit it best. One delay for the whole take, since
+    /// headphones and a singer's habit do not change mid-song.
+    private static func lag(of voiced: [Int], notes: [Float], frames: [NotchKaraokeFrame],
+                            song: [NotchKaraokeChroma]) -> Double {
+        var best = (lag: 0.0, fit: -1.0)
+        for lag in NotchKaraokeSignal.lags {
+            var fit = 0.0
+            for index in voiced {
+                let cents = cents(notes[index])
+                fit += Double(song[readings(song, around: frames[index].time - lag)].reduce(0) {
+                    max($0, $1.fit(cents: cents).value)
+                })
+            }
+            if fit > best.fit { best = (lag, fit) }
+        }
+        return best.lag
+    }
+
+    /// How `note` sat against the song around `time`, or nil while the song
+    /// was silent or unread.
+    private static func mark(_ note: Float, at time: Double, in song: [NotchKaraokeChroma]) -> Mark? {
+        let heard = readings(song, around: time)
+        guard song[heard].contains(where: { !$0.notes.isEmpty }) else { return nil }
+        let cents = cents(note)
         var mark = Mark()
         for reading in song[heard] {
             let fit = reading.fit(cents: cents)
@@ -269,8 +387,8 @@ enum NotchKaraokeScoring {
         var elsewhere: Float = 0
         var tried: Float = 0
         for delay in NotchKaraokeSignal.controlDelays {
-            let other = readings(song, around: frame.time + delay)
-            guard !other.isEmpty else { continue }
+            let other = readings(song, around: time + delay)
+            guard song[other].contains(where: { !$0.notes.isEmpty }) else { continue }
             elsewhere += song[other].reduce(0) { max($0, $1.fit(cents: cents).value) }
             tried += 1
         }
@@ -314,24 +432,26 @@ enum NotchKaraokeScoring {
         // Too short a take to have other moments is taken at its word.
         guard count >= 30 else { return 1 }
         fit /= count
-        elsewhere = min(0.9, elsewhere / count)
-        return min(1, max(0, (fit - elsewhere) / (0.5 * (1 - elsewhere))))
+        elsewhere /= count
+        // A song that sounds the same notes all the way through leaves
+        // little to tell by, and the little there is has to show.
+        return min(1, max(0, (fit - elsewhere) / max(0.1, 0.5 * (1 - elsewhere))))
     }
 
     /// Held against the scale, a note is at most fifty cents from one. A
     /// voice wandering at random averages twenty-five.
-    private static func scaleFit(_ indices: [Int], in frames: [NotchKaraokeFrame]) -> Double {
+    private static func scaleFit(_ indices: [Int], notes: [Float]) -> Double {
         guard !indices.isEmpty else { return 0 }
-        let distance = indices.reduce(0) { $0 + abs(scaleOffset(frames[$1].note)) } / Double(indices.count)
+        let distance = indices.reduce(0) { $0 + abs(scaleOffset(notes[$1])) } / Double(indices.count)
         return min(1, max(0, (25 - distance) / 17))
     }
 
-    /// How far a sung frame sat from the note it was reaching for, or nil
+    /// How far a sung note sat from the one it was reaching for, or nil
     /// when it landed on none: no note the song sounded, or between two of
     /// the scale's.
-    private static func offset(of frame: NotchKaraokeFrame, mark: Mark?) -> Float? {
+    private static func offset(of note: Float, mark: Mark?) -> Float? {
         guard let mark else {
-            let offset = scaleOffset(frame.note)
+            let offset = scaleOffset(note)
             return abs(offset) <= 30 ? Float(offset) : nil
         }
         return mark.fit >= 0.5 ? mark.offset : nil
@@ -377,7 +497,8 @@ enum NotchKaraokeScoring {
         for index in frames.indices {
             guard sung[index] else { close(); continue }
             let note = frames[index].note
-            if !current.isEmpty, abs(note - percentile(current, 0.5)) > 0.7 { close() }
+            // Against its last second, so a long note costs no more to follow than a short one.
+            if !current.isEmpty, abs(note - percentile(Array(current.suffix(32)), 0.5)) > 0.7 { close() }
             current.append(note)
         }
         close()
@@ -418,26 +539,33 @@ enum NotchKaraokeScoring {
 enum NotchKaraokeFeedback {
     /// At most `limit` remarks, the most useful first.
     static func bullets(for report: NotchKaraokeReport, strings: NotchKaraokeStrings, limit: Int = 4) -> [String] {
-        guard report.score != nil, let pitch = report.pitch else { return [strings.feedbackTooShort] }
-        // Each remark carries how much it matters: the points it is costing.
-        var remarks: [(weight: Int, text: String)] = []
-        if abs(report.tuning) >= 15 {
-            let format = report.tuning < 0 ? strings.feedbackFlat : strings.feedbackSharp
-            remarks.append((max(100 - pitch, 40), String(format: format, abs(report.tuning))))
-        } else if report.followsTune < 50, report.onNotes >= 50 {
-            remarks.append((100 - pitch, strings.feedbackOffTune))
-        } else if report.onNotes >= 50 {
-            remarks.append((100 - pitch, String(format: strings.feedbackOnNotes, report.onNotes)))
-        } else {
-            remarks.append((100 - pitch, String(format: strings.feedbackOffNotes, 100 - report.onNotes)))
+        guard report.score != nil else {
+            return [report.drowned >= 50 ? strings.feedbackDrowned : strings.feedbackTooShort]
         }
+        // Each remark carries how much it matters: the points it is costing.
+        // What the pitch was judged against, and the pitch, always lead.
+        var remarks: [(weight: Int, text: String)] = []
+        if !report.comparedWithSong { remarks.append((102, strings.feedbackScaleOnly)) }
+        if report.onNotes < 50 {
+            remarks.append((101, String(format: strings.feedbackOffNotes, 100 - report.onNotes)))
+        } else if abs(report.tuning) >= 25 {
+            let format = report.tuning < 0 ? strings.feedbackFlat : strings.feedbackSharp
+            remarks.append((101, String(format: format, abs(report.tuning))))
+        } else if report.followsTune < 50 {
+            remarks.append((101, strings.feedbackOffTune))
+        } else {
+            remarks.append((101, String(format: strings.feedbackOnNotes, report.onNotes)))
+        }
+        if report.drowned >= 30 { remarks.append((report.drowned, strings.feedbackDrowned)) }
         if let timing = report.timing {
-            // Past what is forgiven, so the remark names something that cost marks.
-            if abs(report.entry) > Int(NotchKaraokeScoring.forgivenDelay * 1_000) {
-                let format = report.entry > 0 ? strings.feedbackLate : strings.feedbackEarly
-                remarks.append((max(100 - timing, 30), String(format: format, abs(report.entry))))
-            } else {
+            // Late or early only past what is forgiven, where it cost marks.
+            if timing >= 95 {
                 remarks.append((100 - timing, strings.feedbackOnTime))
+            } else if abs(report.entry) > Int(NotchKaraokeScoring.forgivenDelay * 1_000) {
+                let format = report.entry > 0 ? strings.feedbackLate : strings.feedbackEarly
+                remarks.append((100 - timing, String(format: format, abs(report.entry))))
+            } else {
+                remarks.append((100 - timing, strings.feedbackUneven))
             }
         }
         if let lines = report.lines, report.linesSung < report.lineCount {
@@ -454,7 +582,6 @@ enum NotchKaraokeFeedback {
         if let best = report.best {
             remarks.append((5, String(format: strings.feedbackBest, clock(best.start), snippet(best.text), best.score)))
         }
-        if !report.comparedWithSong { remarks.append((20, strings.feedbackScaleOnly)) }
         // The order they were written in breaks ties, so a report always
         // reads the same way.
         let chosen = remarks.enumerated().sorted {
