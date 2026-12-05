@@ -186,9 +186,9 @@ struct NotchKaraokeFirework: Equatable {
         side = Side.allCases[Int(random.next() % UInt64(Side.allCases.count))]
         // One puff for a take that barely was one, a finale for a great one.
         let count = [1, 1, 2, 3, 5][stars - 1]
-        let each = [12, 36, 40, 48, 56][stars - 1]
-        let speed = [(40.0, 70.0), (70, 120), (80, 135), (90, 150), (95, 165)][stars - 1]
-        let life = [0.7, 1.0, 1.1, 1.2, 1.35][stars - 1]
+        let each = [16, 36, 44, 52, 60][stars - 1]
+        let speed = [(50.0, 90.0), (80, 135), (90, 150), (100, 170), (110, 190)][stars - 1]
+        let life = [0.8, 1.1, 1.2, 1.35, 1.5][stars - 1]
         let palette: [Double?] = stars == 1 ? [nil] : stars == 2 ? [0.58]
             : stars == 3 ? [0.58, 0.36] : stars == 4 ? [0.12, 0.92, 0.5] : []
         var bursts: [Burst] = []
@@ -197,12 +197,12 @@ struct NotchKaraokeFirework: Equatable {
             let first = index == 0
             let hue: Double? = palette.isEmpty ? random.unit() : palette[index % palette.count]
             bursts.append(Burst(at: Double(index) * (stars == 5 ? 0.27 : 0.32),
-                                x: first ? 0 : random.between(-80, 80), y: first ? 0 : random.between(-34, 30),
+                                x: first ? 0 : random.between(-120, 120), y: first ? 0 : random.between(-30, 50),
                                 hue: hue, ring: stars == 5 || (stars == 4 && first)))
             for _ in 0..<each {
                 sparks.append(Spark(burst: index, delay: 0, life: life * random.between(0.7, 1.15),
                                     angle: random.between(0, 2 * .pi), speed: random.between(speed.0, speed.1),
-                                    size: random.between(1.6, stars >= 4 ? 3.4 : 2.8), glitter: false))
+                                    size: random.between(2.2, stars >= 4 ? 4.4 : 3.6), glitter: false))
             }
         }
         // Glitter drifts down after the best of them.
@@ -210,7 +210,7 @@ struct NotchKaraokeFirework: Equatable {
             for _ in 0..<(stars == 5 ? 60 : 20) {
                 sparks.append(Spark(burst: Int(random.next() % UInt64(count)), delay: random.between(0.25, 0.9),
                                     life: random.between(1.0, 1.7), angle: random.between(0, 2 * .pi),
-                                    speed: random.between(15, 70), size: random.between(1.2, 2.2), glitter: true))
+                                    speed: random.between(15, 80), size: random.between(1.6, 2.8), glitter: true))
             }
         }
         self.bursts = bursts
@@ -230,8 +230,17 @@ struct NotchKaraokeFirework: Equatable {
         let fall = (spark.glitter ? 26 : 34) * age * age
         let left = 1 - age / spark.life
         let twinkle = spark.glitter ? 0.55 + 0.45 * sin(age * 31 + spark.angle * 7) : 1
+        // Bright for most of its life, and gone over the last of it.
         return (burst.x + cos(spark.angle) * reach, burst.y + sin(spark.angle) * reach + fall,
-                max(0, min(1, left * left * 1.6)) * twinkle)
+                max(0, min(1, left * 2)) * twinkle)
+    }
+
+    /// The flash a burst goes off with: how wide at `time`, and how much of
+    /// it is left, or nil once it is gone.
+    func flash(of burst: Burst, at time: Double) -> (radius: Double, glow: Double)? {
+        let age = time - burst.at
+        guard age >= 0, age < 0.18 else { return nil }
+        return (8 + 220 * age, (1 - age / 0.18) * 0.5)
     }
 
     /// How far a burst's ring has spread at `time`, and how much of it is

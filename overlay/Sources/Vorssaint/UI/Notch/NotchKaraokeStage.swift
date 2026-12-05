@@ -370,6 +370,11 @@ private struct NotchKaraokeBurstView: View {
         // Light on light, as sparks crossing each other are.
         context.blendMode = .plusLighter
         for burst in firework.bursts {
+            if let flash = firework.flash(of: burst, at: time) {
+                let disc = CGRect(x: centre.x + burst.x - flash.radius, y: centre.y + burst.y - flash.radius,
+                                  width: flash.radius * 2, height: flash.radius * 2)
+                context.fill(Path(ellipseIn: disc), with: .color(colour(burst.hue).opacity(flash.glow)))
+            }
             guard let ring = firework.ring(of: burst, at: time) else { continue }
             let rect = CGRect(x: centre.x + burst.x - ring.radius, y: centre.y + burst.y - ring.radius,
                               width: ring.radius * 2, height: ring.radius * 2)
@@ -381,7 +386,7 @@ private struct NotchKaraokeBurstView: View {
             let colour = colour(firework.bursts[spark.burst].hue)
             let point = CGPoint(x: centre.x + place.x, y: centre.y + place.y)
             // A short tail behind whatever is still flying.
-            if !spark.glitter, let before = firework.place(of: spark, at: time - 0.05) {
+            if !spark.glitter, let before = firework.place(of: spark, at: time - 0.07) {
                 var tail = Path()
                 tail.move(to: CGPoint(x: centre.x + before.x, y: centre.y + before.y))
                 tail.addLine(to: point)

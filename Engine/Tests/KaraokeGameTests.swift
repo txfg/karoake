@@ -137,13 +137,16 @@ final class KaraokeGameTests: XCTestCase {
                 for step in 0..<12 {
                     guard let place = firework.place(of: spark, at: born + spark.life * (Double(step) + 0.5) / 12) else { return XCTFail("out") }
                     XCTAssertLessThan(abs(place.x), 300)
-                    XCTAssertLessThan(abs(place.y), 220)
+                    // What falls furthest is still inside the stage's window.
+                    XCTAssertLessThan(abs(place.y), 250)
                     XCTAssertTrue((0...1).contains(place.glow))
                 }
             }
             for burst in firework.bursts {
                 XCTAssertNil(firework.ring(of: burst, at: burst.at - 0.01))
                 XCTAssertEqual(firework.ring(of: burst, at: burst.at + 0.1) != nil, burst.ring)
+                XCTAssertNotNil(firework.flash(of: burst, at: burst.at + 0.05), "each goes off with a flash")
+                XCTAssertNil(firework.flash(of: burst, at: burst.at + 0.3), "that is over at once")
             }
             XCTAssertEqual(firework.bursts.contains(where: \.ring), stars >= 4)
         }
