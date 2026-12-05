@@ -9,9 +9,10 @@ kept as new files plus one patch against a pinned upstream commit. It follows
 the song through Vorssaint's own now-playing reader, so it works with Apple
 Music, Spotify, YouTube in a browser and anything else the island already shows.
 
-> **Status:** the listening and scoring engine is built and tested on Linux and
-> macOS. The app side (microphone, island page, floating lyrics) has not been
-> compiled or run on a Mac yet. See [What is verified](#what-is-verified).
+> **Status:** the listening and scoring engine is built and tested on Linux.
+> The app side (microphone, island page, floating lyrics) has been reviewed and
+> syntax-checked but **not yet compiled or run on a Mac**. See
+> [What is verified](#what-is-verified).
 
 ## Try it
 
@@ -27,44 +28,73 @@ cd work/vorssaint-utils && ./build.sh --dev --install
 
 That builds Vorssaint's separate Developer variant with karaoke in it. Then:
 
-1. Settings → Features → install **Karaoke** (it is opt-in, like every new feature).
-2. For floating lyrics, turn on **Lyrics** and its online lookup in the island's
-   music settings, or import an `.lrc` file. Without timed lyrics a take is
-   still scored.
-3. Play a song, open the island's music page, press the microphone, **Start Singing**.
+1. Settings → Features → install **Karaoke**. Installing it turns on its switch
+   (*Sing along for a score*, in the island's music settings). Nothing listens
+   until you press Start.
+2. For floating lyrics, turn on **Lyrics** and its online lookup in the same
+   settings, or import an `.lrc` file. Without timed lyrics a take is still
+   scored on pitch.
+3. Play a song, open the island's music page, press the microphone, **Start singing**.
 
-Headphones give the fairest score: with speakers the microphone also hears the song.
+macOS asks for the microphone on the first take, and for system audio recording
+so the song's notes can be read. A take ends with the song, when you press
+Finish, or after the song has sat paused for a minute.
+
+**Use headphones.** With speakers the microphone hears the song too. Quiet
+speakers are told apart from your voice; loud ones drown it, and the take then
+says so instead of giving a score.
+
+The floating lyrics hang under the closed island. They step aside while the
+island is open, hidden, showing a notice or tucked away for a fullscreen app.
 
 ## How it scores
 
-Nothing is separated or altered. The song plays untouched, and both sides are
-only listened to:
+Nothing is separated or altered, and no vocals are removed: the song plays
+untouched, and both sides are only listened to.
 
 | | Heard from | Turned into |
 |---|---|---|
 | Your voice | the microphone | one pitch every 32 ms (McLeod pitch method at 16 kHz) |
 | The song | its player's output, read as the island's music bars read it | which notes are sounding, 15 times a second |
 
-A sung note counts when the song is sounding that note at that moment. Two
-controls keep that honest: the same note is tried against the *wrong* notes
-(chance) and against the *wrong moments* of the song, so humming one safe note
-through a whole song scores next to nothing.
+When the song ends, the whole take is judged at once:
 
-| Part | Weight | Measures |
-|---|---|---|
-| Pitch | 60% | how far sung notes sat from the song's |
-| Timing | 15% | how late or early each line was entered |
-| Lines | 15% | how many of the lines reached were sung |
-| Steadiness | 10% | how much held notes wavered |
+1. **What was singing.** Frames well above the room's own noise count as voice.
+   If the song also reaches the microphone, its delay and loudness there are
+   measured, and anything not clearly above it is set aside.
+2. **Pitch.** A sung note counts when the song is sounding that note at that
+   moment, any octave. Two controls keep that honest: the same notes are tried
+   against the *wrong* notes (chance) and against the *wrong moments* of the
+   song, so one safe note hummed through a whole song scores next to nothing.
+   One constant delay per take, up to 350 ms, is found and forgiven, which
+   covers wireless headphones.
+3. **Timing** is how late or early each lyric line was entered, and
+   **steadiness** how much held notes wavered. Together they can take up to
+   30% off the pitch score. A vibrato still counts as on its note for pitch.
+4. **Lines** is how many of the song's lyric lines were sung. Skipping lines
+   takes off up to 75%, so half a song cannot score like a whole one.
 
-Speaker bleed is told from singing by level and by what the microphone hears
-while nobody sings. Up to 300 ms of constant delay is forgiven, which is what
-wireless headphones add. When the song's audio cannot be read (macOS before
-14.4, or system audio recording refused) notes are held against the scale
-instead, and the result says so.
+When the song's audio cannot be read (macOS before 14.4, or system audio
+recording refused), notes are held against the musical scale instead, and the
+result says so: that can tell flat from sharp, not a wrong note from a right one.
 
-Cost on an M-series Mac is well under 1% of one core while singing, and nothing
-runs between takes.
+### What it cannot tell
+
+- **Harmony from melody.** The song is heard whole, so singing a chord's other
+  notes scores about as well as singing the tune.
+- **Songs with no lead vocal.** A backing track holds no tune to compare with,
+  and a correct singer scores low on it.
+- **Busy mixes.** Loud drums and dense arrangements blur the notes read from
+  the song and pull every score down a little.
+- **Calibration.** The numbers come from synthetic singers and songs. They have
+  not been tuned against recordings of real people yet.
+
+### Cost
+
+Measured in a Linux x86 container with the engine's own plain-Swift transforms:
+listening takes about 0.55% of one core while you sing, a take grows by about
+215 KB a minute, and scoring a ten-minute take takes about 80 ms, once. Nothing
+runs between takes, and a take keeps the Mac and its display awake.
 
 ## Feedback
 
@@ -84,30 +114,34 @@ the numbers.
 ## Privacy
 
 A take is a list of pitches. No audio is stored, written or sent, and the
-microphone is open only from Start to the end of the song. If the Mac would
-pick a Bluetooth headset's microphone, a built-in or wired one is used instead,
-because a headset drops to call quality while its microphone is on.
+microphone is open only from Start to the end of the take. If the Mac would
+pick a Bluetooth headset's microphone, its own or a USB one is used instead,
+because a headset drops to call quality while its microphone is on. Lyrics are
+looked up online during a take only if you had already turned that on for the
+lyrics page.
 
 ## Layout
 
 | Path | What |
 |---|---|
 | `overlay/` | New files, laid out as in Vorssaint: engine, service, island page, floating stage, strings in 15 languages, tests |
-| `patches/vorssaint.patch` | Edits to existing Vorssaint files: catalog entry, settings switch, music page button, audio reader seam, permission texts |
+| `patches/vorssaint.patch` | Edits to existing Vorssaint files: catalog entry, settings switch, music page button, audio reader seam, permission texts, privacy and permission docs |
 | `UPSTREAM` | The Vorssaint commit the patch is made against |
 | `Tools/apply.sh` | Clones that commit and applies both |
-| `Package.swift`, `Engine/` | Builds and tests the engine on its own, on Linux too |
+| `Package.swift`, `Engine/` | Scaffolding that builds and tests the engine on its own, off a Mac. Not part of what goes into Vorssaint |
 
 ## What is verified
 
 | | |
 |---|---|
-| Engine and take logic, 27 tests on synthetic singers (`swift test`) | passing on Linux, Swift 6.0.3 |
+| Engine and take logic, 35 tests on synthetic singers and songs (`swift test`) | passing on Linux, Swift 6.0.3 |
 | Patch applies cleanly to the pinned commit | checked |
-| Vorssaint's test generator and mutation targets still resolve | checked statically |
+| Vorssaint's test source generator still runs with the new tests | checked |
 | Every changed or new Swift file parses | checked |
-| The app compiles and its own test suite passes | **not yet**: needs a Mac, which the CI workflow here provides |
-| Scores against real singers and real songs | **not yet**: calibrated on synthetic audio only |
+| Two rounds of independent review (compile, scoring, lifecycle, performance, fit) | findings fixed or listed above |
+| The app compiles, and Vorssaint's own test suite passes with karaoke in it | **not yet**: needs a Mac. `.github/workflows` here runs it on one once pushed |
+| Microphone, system audio and permissions on a real Mac | **not yet** |
+| Scores against real singers and real songs | **not yet**: synthetic audio only |
 
 ## Development
 
