@@ -468,6 +468,23 @@ struct NotchKaraokeTake {
     var frameDuration = 0.032
 }
 
+/// Where the song is, as its player last said, for a queue that cannot ask.
+struct NotchKaraokeClock: Equatable {
+    var elapsed = 0.0
+    var rate = 1.0
+    var duration = 0.0
+    /// When that was read, on the clock the frames are stamped with.
+    var readAt = 0.0
+    var playing = false
+
+    /// The song's position at `time`, or nil while it is not playing.
+    func position(at time: Double) -> Double? {
+        guard playing, elapsed.isFinite, rate.isFinite else { return nil }
+        let position = max(0, elapsed + max(0, time - readAt) * rate)
+        return duration > 0 ? min(duration, position) : position
+    }
+}
+
 /// Turns the two streams into a take: the microphone as it arrives, and the
 /// song as snapshots of its latest sound. It owns no clock and no thread, and
 /// every call belongs on one queue. Nothing is judged here. What was sung is

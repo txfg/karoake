@@ -10,6 +10,29 @@ struct NotchKaraokeLine: Equatable {
     let text: String
 }
 
+extension NotchKaraokeLine {
+    /// No line is sung for longer than this. What is left before the next
+    /// one is the band's.
+    static let longest = 10.0
+
+    /// The sung lines of timed lyrics: each from its own time to the next
+    /// one's, with the wordless ones that mark a break left out. `offset`
+    /// moves every line, as the listener moved the lyrics.
+    static func lines(timed: [(time: Double, text: String)], offset: Double, duration: Double) -> [NotchKaraokeLine] {
+        guard offset.isFinite else { return [] }
+        var lines: [NotchKaraokeLine] = []
+        for (index, line) in timed.enumerated() {
+            let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, line.time.isFinite else { continue }
+            let start = line.time + offset
+            let next = index + 1 < timed.count ? timed[index + 1].time + offset : duration > start ? duration : .infinity
+            let end = min(next, start + longest)
+            if end > start { lines.append(NotchKaraokeLine(start: start, end: end, text: text)) }
+        }
+        return lines
+    }
+}
+
 /// What a performance came to. Everything a result card or a line of
 /// feedback says is read from here, and nothing in it is audio.
 struct NotchKaraokeReport: Equatable, Codable {
