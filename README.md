@@ -282,11 +282,11 @@ or not a take is running.
 | Patch applies cleanly to the pinned commit | checked |
 | Vorssaint's test source generator still runs with the new tests | checked |
 | Every changed or new Swift file parses | checked |
-| Two rounds of independent review (compile, scoring, lifecycle, performance, fit), and a third of the pitch picture and borrowed words | findings fixed or listed above |
+| Independent review of each stage (compile, scoring, lifecycle, performance, fit), twice over for the points and for scoring every song | findings fixed or listed above |
 | The app compiles, signs, installs and runs with karaoke in it (`./build.sh --dev --install`) | done once, on an Apple Silicon Mac with the macOS 26 SDK |
-| Vorssaint's own test suite passes with karaoke in it | **not yet**: `.github/workflows` here runs it on a Mac once pushed |
-| The live pitch picture, and words borrowed for a video | logic tested on Linux (the second against Vorssaint's real lyrics matcher); their drawing and the tap to line up **not yet** compiled or seen on a Mac |
-| Points, fireworks, scoring every song, the best take and the moved button | logic tested on Linux; **not yet** compiled or seen on a Mac |
+| The app builds, its self-test passes and Vorssaint's own test suite passes with karaoke in it | on every push, by `.github/workflows/ci.yml` on macOS 15 with Xcode 16.2 |
+| The live pitch picture, and words borrowed for a video | logic tested, and compiled on a Mac by the same workflow; their drawing and the tap to line up **not yet** seen running |
+| Points, fireworks, scoring every song, the best take and the moved button | logic tested, and compiled on a Mac by the same workflow; **not yet** seen running |
 | Microphone, system audio and a scored take on a real Mac | one take, a YouTube video through the speakers: it started, listened and scored |
 | The floating lyrics beside Mission Control, Spaces and screen sharing | **not yet** |
 | Scores against real singers and real songs | **not yet**: synthetic audio only |
