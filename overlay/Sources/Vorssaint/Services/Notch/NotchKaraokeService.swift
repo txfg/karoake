@@ -5,11 +5,36 @@ import AppKit
 import AVFoundation
 import Combine
 
-/// The voice's level while a take runs. Apart from the service, so that a
-/// meter moving ten times a second redraws only itself.
+/// The voice while a take runs, for the page that shows it. Apart from the
+/// service, so that what moves fifteen times a second redraws only itself.
 final class NotchKaraokeMeter: ObservableObject {
-    @Published fileprivate(set) var level = 0.0
+    /// The voice is holding a note.
     @Published fileprivate(set) var voiced = false
+    /// That note is one the song is sounding.
+    @Published fileprivate(set) var on = false
+    /// How far it sits from that note, in cents to the nearest five, sharp
+    /// positive.
+    @Published fileprivate(set) var lean = 0.0
+    /// The last few seconds, which the page reads as it draws them. Not
+    /// published: the picture is redrawn on its own clock.
+    fileprivate(set) var trace = NotchKaraokeTrace()
+
+    fileprivate func hear(_ glimpse: NotchKaraokeGlimpse, at time: Double) {
+        trace.add(glimpse)
+        let latest = trace.latest(at: time)
+        let lean = latest.map { (Double($0.lean) / 5).rounded() * 5 } ?? 0
+        if voiced != (latest != nil) { voiced = latest != nil }
+        if on != (latest?.on ?? false) { on = latest?.on ?? false }
+        if self.lean != lean { self.lean = lean }
+    }
+
+    /// Nothing is being heard: a pause, or no take at all.
+    fileprivate func rest(forgetting: Bool = false) {
+        if voiced { voiced = false }
+        if on { on = false }
+        if lean != 0 { lean = 0 }
+        if forgetting { trace.clear() }
+    }
 }
 
 /// Sings along: hears the voice through the microphone while a song plays,
@@ -145,7 +170,7 @@ final class NotchKaraokeService: ObservableObject {
     func watchMeter(_ watched: Bool) {
         meterWatched = watched
         recorder?.meter(watched)
-        if !watched { meter.level = 0; meter.voiced = false }
+        if !watched { meter.rest() }
     }
 
     private var canStart: Bool {
@@ -162,11 +187,10 @@ final class NotchKaraokeService: ObservableObject {
         take += 1
         let current = take
         let recorder = NotchKaraokeRecorder(clock: NotchKaraokeSupport.clock(for: playback))
-        recorder.onLevel = { [weak self] level, voiced in
-            // A level heard just before a pause is not shown through it.
+        recorder.onHeard = { [weak self] glimpse in
+            // A voice heard just before a pause is not shown through it.
             guard let self, self.take == current, self.meterWatched, self.clock.playing else { return }
-            self.meter.level = level
-            if self.meter.voiced != voiced { self.meter.voiced = voiced }
+            self.meter.hear(glimpse, at: ProcessInfo.processInfo.systemUptime)
         }
         recorder.onEnded = { [weak self] in
             // A microphone that leaves mid-song, or a take as long as one may
@@ -250,8 +274,7 @@ final class NotchKaraokeService: ObservableObject {
         awake = nil
         recorder = nil
         song = nil
-        meter.level = 0
-        meter.voiced = false
+        meter.rest(forgetting: true)
         // No page asked for these words. One that is showing them asks again.
         NotchLyricsService.shared.hide()
     }
@@ -288,8 +311,7 @@ final class NotchKaraokeService: ObservableObject {
             return
         }
         // Nothing is heard of a paused song, and the meter says so.
-        if meter.level != 0 { meter.level = 0 }
-        if meter.voiced { meter.voiced = false }
+        meter.rest()
         guard pauseEnd == nil else { return }
         let work = DispatchWorkItem { [weak self] in self?.finish() }
         pauseEnd = work

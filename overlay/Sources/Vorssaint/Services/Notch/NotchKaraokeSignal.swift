@@ -543,6 +543,20 @@ final class NotchKaraokeListener {
         samples.removeAll(keepingCapacity: true)
     }
 
+    /// How much of the take there is, as `glimpse(past:)` counts it.
+    var heard: NotchKaraokeGlimpse.Mark { .init(frames: take.frames.count, song: take.song.count) }
+
+    /// What the take gained past `mark`, which is moved up to where the take
+    /// now ends. A picture only needs its latest moments, so a mark left far
+    /// behind is given no more than those.
+    func glimpse(past mark: inout NotchKaraokeGlimpse.Mark) -> NotchKaraokeGlimpse {
+        let frames = max(mark.frames, take.frames.count - NotchKaraokeGlimpse.most)
+        let song = max(mark.song, take.song.count - NotchKaraokeGlimpse.most)
+        mark = heard
+        return NotchKaraokeGlimpse(frames: Array(take.frames[min(frames, take.frames.count)...]),
+                                   song: Array(take.song[min(song, take.song.count)...]))
+    }
+
     /// How many samples of the song, at its own rate, fill one reading.
     static func songSamplesWanted(sampleRate: Double) -> Int {
         let factor = NotchKaraokeSignal.decimation(for: sampleRate)
@@ -606,5 +620,228 @@ final class NotchKaraokeListener {
         }
         if take.frames.count < Self.frameLimit { take.frames.append(made) }
         return made
+    }
+}
+
+/// What a take heard in its latest moment, for a page that draws it as it
+/// happens: the frames the microphone completed, and the song's readings.
+struct NotchKaraokeGlimpse {
+    /// How far into a take a page has been shown.
+    struct Mark: Equatable {
+        var frames = 0
+        var song = 0
+    }
+
+    /// No moment is longer than this many frames or readings.
+    static let most = 256
+
+    var frames: [NotchKaraokeFrame] = []
+    var song: [NotchKaraokeChroma] = []
+}
+
+/// The last few seconds of a take as a picture is drawn from them: where the
+/// voice was, and the notes the song was sounding. It is for the eye alone.
+/// Nothing in it outlives its few seconds, and none of it is in a score.
+struct NotchKaraokeTrace {
+    /// The voice at one moment it held a note.
+    struct Point: Equatable {
+        let time: Double
+        /// A MIDI number with its fraction.
+        let note: Float
+        /// Cents from the nearest note the song was sounding, sharp positive,
+        /// or from the scale's nearest while the song gave none to go by.
+        /// Averaged over the note's last moments, so a vibrato around a note
+        /// reads as the note.
+        let lean: Float
+        /// Close enough to that note to be on it.
+        let on: Bool
+    }
+
+    /// A note the song held, from when to when, as cents above C.
+    struct Bar: Equatable {
+        var start: Double
+        var end: Double
+        let cents: Double
+        var strength: Float
+    }
+
+    /// The seconds a picture shows.
+    static let span = 6.0
+    /// The semitones it shows above and below its centre: one octave in
+    /// all, so each note the song sounds has one place in it.
+    static let reach: Float = 6
+    /// The song's notes it draws at any one moment: its strongest few.
+    static let voices = 4
+    /// A reading stands for this long, fifteen being read a second.
+    static let reading = 1.0 / 15
+    /// A singer follows what they hear, so a sung note is held against what
+    /// the song sounded from this long before it to a moment after.
+    private static let behind = 0.3
+    private static let ahead = 0.1
+    /// The microphone is heard for this many frames before the song in it
+    /// is told from a voice.
+    private static let settled = 30
+    /// A voice this many cents from a note is on it. Stricter than the score,
+    /// which forgives more: a picture is there to show the difference.
+    static let near: Float = 35
+    /// Two moments of the voice are the same note carried on when they are
+    /// this close, in seconds and in semitones. The line is drawn through
+    /// them, and broken anywhere else.
+    static let carried = (seconds: 0.1, semitones: Float(1.5))
+    /// A note is drawn once it has lasted this many frames. A click or a
+    /// consonant reads as a note for one or two, somewhere it never was.
+    private static let lasting = 3
+    /// A note's lean is averaged over this many frames, about one turn of a
+    /// vibrato.
+    private static let steadied = 5
+
+    private(set) var voice: [Point] = []
+    private(set) var song: [NotchKaraokeChroma] = []
+    /// The song's notes as the stretches they were held for, oldest first:
+    /// worked out as the song is heard, not each time it is drawn.
+    private(set) var bars: [Bar] = []
+    /// The note the picture is centred on. It follows the voice's range, a
+    /// little at a time, so the line stays in it without the notes jumping.
+    private(set) var centre: Float = 57
+    /// The least the microphone has stood above the song it was hearing:
+    /// how much of the song reaches it from the speakers. It creeps up, so a
+    /// volume turned down is forgotten.
+    private var leak: Float = .infinity
+    private var weighed = 0
+    /// The latest moments of the note being sung, as they were heard.
+    private var run: [Point] = []
+    /// How long that note has lasted, in frames, and what there is of it to
+    /// draw once it has lasted long enough.
+    private var length = 0
+    private var held: [Point] = []
+
+    /// The voice's latest note, while it is no older than a breath.
+    func latest(at time: Double) -> Point? {
+        guard let last = voice.last, time - last.time < 0.25 else { return nil }
+        return last
+    }
+
+    mutating func add(_ glimpse: NotchKaraokeGlimpse) {
+        song.append(contentsOf: glimpse.song)
+        for frame in glimpse.frames where frame.time.isFinite && frame.level.isFinite {
+            guard let heard = point(of: frame) else { continue }
+            if let last = run.last, Self.carries(last, heard) {
+                run.append(heard)
+                if run.count > Self.steadied { run.removeFirst() }
+                length += 1
+            } else {
+                run = [heard]
+                held.removeAll(keepingCapacity: true)
+                length = 1
+            }
+            let lean = run.reduce(0) { $0 + $1.lean } / Float(run.count)
+            let point = Point(time: heard.time, note: heard.note, lean: lean, on: abs(lean) <= Self.near)
+            if length < Self.lasting {
+                held.append(point)
+            } else {
+                voice.append(contentsOf: held)
+                held.removeAll(keepingCapacity: true)
+                voice.append(point)
+            }
+        }
+        let newest = max(voice.last?.time ?? -.infinity, song.last?.time ?? -.infinity)
+        guard newest.isFinite else { return }
+        let oldest = newest - Self.span - 0.5
+        if let first = voice.firstIndex(where: { $0.time >= oldest }) { voice.removeFirst(first) } else { voice.removeAll() }
+        if let first = song.firstIndex(where: { $0.time >= oldest }) { song.removeFirst(first) } else { song.removeAll() }
+        if !glimpse.song.isEmpty || bars.first.map({ $0.end < oldest }) == true { bars = held(in: song) }
+        follow()
+    }
+
+    mutating func clear() { self = Self() }
+
+    /// Whether `next` is the note `point` was, carried on.
+    static func carries(_ point: Point, _ next: Point) -> Bool {
+        next.time - point.time < carried.seconds && abs(next.note - point.note) < carried.semitones
+    }
+
+    /// A frame as a point of the line, or nil where it holds no sung note:
+    /// too quiet, too unsure, or no louder than the song is in the room.
+    private mutating func point(of frame: NotchKaraokeFrame) -> Point? {
+        var low = Float.infinity
+        var high = -Float.infinity
+        var lean: Float?
+        let cents = (Double(frame.note) - 12 * (Double(frame.note) / 12).rounded(.down)) * 100
+        var index = song.count - 1
+        while index >= 0, song[index].time >= frame.time - Self.behind {
+            let reading = song[index]
+            index -= 1
+            guard reading.time <= frame.time + Self.ahead else { continue }
+            low = min(low, reading.level)
+            high = max(high, reading.level)
+            for note in reading.notes where note.strength >= 0.5 {
+                var offset = (cents - note.cents).truncatingRemainder(dividingBy: 1_200)
+                if offset > 600 { offset -= 1_200 } else if offset < -600 { offset += 1_200 }
+                if abs(Float(offset)) < abs(lean ?? .infinity) { lean = Float(offset) }
+            }
+        }
+        // The song in the room is learnt from every frame, sung or not.
+        let audible = high > -60
+        if audible {
+            leak = min(leak + 0.02, frame.level - low)
+            weighed += 1
+        }
+        guard frame.note > 0, Double(frame.clarity) >= NotchKaraokeSignal.voicedClarity,
+              frame.level > NotchKaraokeScoring.quietest else { return nil }
+        if audible, weighed >= Self.settled, frame.level <= high + leak + NotchKaraokeScoring.songMargin { return nil }
+        guard let lean else {
+            // No song to go by: the scale's own notes stand in for it.
+            let off = (frame.note - frame.note.rounded()) * 100
+            return Point(time: frame.time, note: frame.note, lean: off, on: abs(off) <= Self.near)
+        }
+        return Point(time: frame.time, note: frame.note, lean: lean, on: abs(lean) <= Self.near)
+    }
+
+    /// Moves the centre towards where the voice has lately been, once it
+    /// has strayed far enough from it to be worth moving for.
+    private mutating func follow() {
+        let recent = voice.suffix(48).map(\.note)
+        guard recent.count >= 8 else { return }
+        let middle = NotchKaraokeScoring.percentile(recent, 0.5).rounded()
+        guard abs(middle - centre) > 3 else { return }
+        centre += max(-0.5, min(0.5, middle - centre))
+    }
+
+    /// One reading's note carries on into the next where the two are the
+    /// same note, so a held note is one bar and not fifteen a second.
+    private func held(in song: [NotchKaraokeChroma]) -> [Bar] {
+        var open: [Bar] = []
+        var done: [Bar] = []
+        for (index, reading) in song.enumerated() {
+            let end = index + 1 < song.count ? min(song[index + 1].time, reading.time + 3 * Self.reading)
+                : reading.time + Self.reading
+            var next: [Bar] = []
+            for note in reading.notes.filter({ $0.strength >= 0.5 }).sorted(by: { $0.strength > $1.strength })
+                .prefix(Self.voices) {
+                let held = open.firstIndex { bar in
+                    var offset = (bar.cents - note.cents).truncatingRemainder(dividingBy: 1_200)
+                    if offset > 600 { offset -= 1_200 } else if offset < -600 { offset += 1_200 }
+                    return abs(offset) < 35 && bar.end >= reading.time - 0.02
+                }
+                if let held {
+                    var bar = open.remove(at: held)
+                    bar.end = end
+                    bar.strength = max(bar.strength, note.strength)
+                    next.append(bar)
+                } else {
+                    next.append(Bar(start: reading.time, end: end, cents: note.cents, strength: note.strength))
+                }
+            }
+            done.append(contentsOf: open)
+            open = next
+        }
+        return done + open
+    }
+
+    /// Where a note the song sounds, known only as cents above C, falls in
+    /// the picture: in the octave around the centre.
+    func note(for cents: Double) -> Float {
+        let base = Float(cents / 100)
+        return base + 12 * ((centre - Self.reach - base) / 12).rounded(.up)
     }
 }

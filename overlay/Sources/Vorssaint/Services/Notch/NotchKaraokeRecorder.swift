@@ -8,9 +8,9 @@ import CoreAudio
 /// through on. Each buffer is turned into a pitch as it arrives and let go.
 /// No sound is kept, written or sent, only the take's list of notes.
 final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
-    /// The voice's level from 0 to 1 and whether it is holding a note, a few
-    /// times a second, on the main queue.
-    var onLevel: ((Double, Bool) -> Void)?
+    /// What the take just heard of the voice and of the song, fifteen times
+    /// a second while something is watching, on the main queue.
+    var onHeard: ((NotchKaraokeGlimpse) -> Void)?
     /// The microphone stopped by itself, or the take is as long as one may
     /// be. Said on the main queue.
     var onEnded: (() -> Void)?
@@ -27,6 +27,8 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
     private var channel = 0
     private var metered = false
     private var meteredAt = 0.0
+    /// How far into the take the watcher has been shown.
+    private var shown = NotchKaraokeGlimpse.Mark()
     private var full = false
     private var stopped = false
 
@@ -71,9 +73,13 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
         }
     }
 
-    /// Whether anything is watching the voice's level.
+    /// Whether anything is watching the voice. A watcher that comes back is
+    /// shown the take from now on, not what it missed.
     func meter(_ watched: Bool) {
-        queue.async { self.metered = watched }
+        queue.async { [self] in
+            if watched, !metered { shown = listener.heard }
+            metered = watched
+        }
     }
 
     /// Stops listening and lets the take go.
@@ -197,10 +203,9 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
             full = true
             DispatchQueue.main.async { [weak self] in self?.onEnded?() }
         }
-        guard metered, let heard, time - meteredAt >= 0.1 else { return }
+        guard metered, heard != nil, time - meteredAt >= NotchKaraokeTrace.reading else { return }
         meteredAt = time
-        let level = min(1, max(0, Double(heard.level + 60) / 50))
-        let voiced = heard.note > 0 && Double(heard.clarity) >= NotchKaraokeSignal.voicedClarity
-        DispatchQueue.main.async { [weak self] in self?.onLevel?(level, voiced) }
+        let glimpse = listener.glimpse(past: &shown)
+        DispatchQueue.main.async { [weak self] in self?.onHeard?(glimpse) }
     }
 }
