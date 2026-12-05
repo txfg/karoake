@@ -760,7 +760,7 @@ index 57ddaac..49ceabe 100644
  }
  
 diff --git a/Sources/Vorssaint/Services/Notch/NotchService.swift b/Sources/Vorssaint/Services/Notch/NotchService.swift
-index a9853c4..2b12d10 100644
+index a9853c4..178c4d9 100644
 --- a/Sources/Vorssaint/Services/Notch/NotchService.swift
 +++ b/Sources/Vorssaint/Services/Notch/NotchService.swift
 @@ -925,6 +925,7 @@ final class NotchService: ObservableObject {
@@ -803,25 +803,22 @@ index a9853c4..2b12d10 100644
          NotchLyricsService.shared.stop()
          NotchFileToolsService.shared.stop()
          AgentUsageService.shared.stop()
-@@ -2415,6 +2422,8 @@ final class NotchService: ObservableObject {
-         else { hover(windowHost?.containsHover(NSEvent.mouseLocation) == true) }
-         // A pointer that crossed displays during Mission Control is followed now.
-         schedulePointerFollow()
-+        // And what hangs from the island comes back with it.
-+        objectWillChange.send()
-     }
- 
-     func endCaptureControls() {
-@@ -4137,6 +4146,8 @@ final class NotchService: ObservableObject {
+@@ -4136,7 +4143,13 @@ final class NotchService: ObservableObject {
+             windowHost = NotchWindowHost(content: AnyView(NotchView(service: self)), geometry: geometry, size: surfaceSize,
                                          background: { AnyView(NotchWindowBackground(presentation: $0)) },
                                          quickAccess: { AnyView(NotchQuickAccessView(service: self, motion: $0, backdrop: $1)) })
-             windowHost?.missionControlDidRestore = { [weak self] in self?.missionControlDidRestore() }
-+            // What hangs from the island goes out of sight with it.
+-            windowHost?.missionControlDidRestore = { [weak self] in self?.missionControlDidRestore() }
++            windowHost?.missionControlDidRestore = { [weak self] in
++                self?.missionControlDidRestore()
++                // What hangs from the island comes back with it,
++                self?.objectWillChange.send()
++            }
++            // as it went out of sight with it.
 +            windowHost?.missionControlDidConceal = { [weak self] in self?.objectWillChange.send() }
              windowHost?.setHoverHandler { [weak self] in self?.hover($0) }
              panel?.title = FeatureStrings.notch(L10n.shared.language).title
          }
-@@ -5103,9 +5114,11 @@ final class NotchService: ObservableObject {
+@@ -5103,9 +5116,11 @@ final class NotchService: ObservableObject {
          guard running, !suspended else { releaseMonitor(); return }
          if fullscreenCompact {
              CameraPreviewService.shared.hideEmbedded()
@@ -835,7 +832,7 @@ index a9853c4..2b12d10 100644
              releaseMonitor()
              return
          }
-@@ -5117,7 +5130,13 @@ final class NotchService: ObservableObject {
+@@ -5117,7 +5132,13 @@ final class NotchService: ObservableObject {
              && !showingAppPanel && !showingSections && !showingCommandBar)
              || ((!hiddenUntilHover || NotchSupport.hiddenShowsActivity())
                  && (NotchSupport.watchesMusicActivity() || NotchSupport.routes(.track))))
@@ -850,7 +847,7 @@ index a9853c4..2b12d10 100644
          let needs = expanded && selected == .system && selectedMetric == nil && modules.contains(.system) && !showingAppPanel
              && !showingSections && !showingCommandBar
          var detailNeeds = expanded && !showingSections ? selectedMetric?.monitorNeeds ?? .none : .none
-@@ -5854,6 +5873,25 @@ extension NotchService {
+@@ -5854,6 +5875,25 @@ extension NotchService {
          window.order(.below, relativeTo: panel.windowNumber)
      }
  
