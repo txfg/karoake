@@ -38,7 +38,9 @@ That builds Vorssaint's separate Developer variant with karaoke in it. Then:
 
 macOS asks for the microphone on the first take, and for system audio recording
 so the song's notes can be read. A take ends with the song, when you press
-Finish, or after the song has sat paused for a minute.
+Finish, or after the song has sat paused for a minute. It also ends early when
+the Mac locks or sleeps, the microphone goes away or is muted, or after about
+twenty minutes of singing.
 
 **Use headphones.** With speakers the microphone hears the song too. Quiet
 speakers are told apart from your voice; loud ones drown it, and the take then
@@ -86,6 +88,9 @@ result says so: that can tell flat from sharp, not a wrong note from a right one
   and a correct singer scores low on it.
 - **Busy mixes.** Loud drums and dense arrangements blur the notes read from
   the song and pull every score down a little.
+- **A score after the player has quit.** The full result lives on the music
+  page, which Vorssaint shows only while something is playing. If the player
+  quits as the song ends, only the short score under the island is seen.
 - **Calibration.** The numbers come from synthetic singers and songs. They have
   not been tuned against recordings of real people yet.
 
@@ -115,10 +120,10 @@ the numbers.
 
 A take is a list of pitches. No audio is stored, written or sent, and the
 microphone is open only from Start to the end of the take. If the Mac would
-pick a Bluetooth headset's microphone, its own or a USB one is used instead,
-because a headset drops to call quality while its microphone is on. Lyrics are
-looked up online during a take only if you had already turned that on for the
-lyrics page.
+pick a Bluetooth headset's microphone, its own or a USB one is used instead
+where there is one, because a headset drops to call quality while its
+microphone is on. Lyrics are looked up online during a take only once you have
+agreed to online lookup, on the lyrics page or on karaoke's own.
 
 ## Layout
 
@@ -141,6 +146,7 @@ lyrics page.
 | Two rounds of independent review (compile, scoring, lifecycle, performance, fit) | findings fixed or listed above |
 | The app compiles, and Vorssaint's own test suite passes with karaoke in it | **not yet**: needs a Mac. `.github/workflows` here runs it on one once pushed |
 | Microphone, system audio and permissions on a real Mac | **not yet** |
+| The floating lyrics beside Mission Control, Spaces and screen sharing | **not yet** |
 | Scores against real singers and real songs | **not yet**: synthetic audio only |
 
 ## Development

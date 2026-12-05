@@ -46,6 +46,14 @@ final class KaraokeSupportTests: XCTestCase {
                        "a browser adding its site's name")
         XCTAssertTrue(NotchKaraokeSupport.isOver(playback("Son of a Gun"), song: song, position: 50),
                       "a name that only starts alike")
+        XCTAssertTrue(NotchKaraokeSupport.isOver(playback("Song (Live)", duration: 260), song: song, position: 50, duration: 200),
+                      "another recording of it, told by its length")
+        XCTAssertFalse(NotchKaraokeSupport.isOver(playback("Song - Site", duration: 201), song: song, position: 50, duration: 200),
+                       "the same recording under a longer name")
+        XCTAssertTrue(NotchKaraokeSupport.isOver(playback(elapsed: 0.5, duration: 260), song: song, position: 199, duration: 200),
+                      "a longer song of the same name starting as this one ends")
+        XCTAssertFalse(NotchKaraokeSupport.isOver(playback(playing: false, elapsed: 199.5), song: song, position: nil),
+                       "a take begun on a stopped song waits for it to play")
         XCTAssertFalse(NotchKaraokeSupport.isOver(playback(playing: false, elapsed: 50), song: song, position: 50), "a pause")
         XCTAssertFalse(NotchKaraokeSupport.isOver(playback(elapsed: 120), song: song, position: 50), "a seek forward")
         XCTAssertFalse(NotchKaraokeSupport.isOver(playback(elapsed: 1), song: song, position: 50), "a seek to the start")

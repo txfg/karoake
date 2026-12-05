@@ -140,7 +140,7 @@ final class NotchKaraokeRecorder: NSObject, AVCaptureAudioDataOutputSampleBuffer
     }
 
     private static func transport(of device: AVCaptureDevice) -> UInt32 {
-        UInt32(bitPattern: device.transportType)
+        UInt32(truncatingIfNeeded: device.transportType)
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,

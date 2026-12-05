@@ -25,6 +25,14 @@ enum NotchKaraokeSupport {
     /// How long a take waits on a paused song before it ends by itself, so
     /// the microphone is never held for a song nobody is singing.
     static let pauseLimit = 60.0
+    /// How long a microphone may take to open before the take is called off.
+    static let startLimit = 8.0
+    /// How long macOS's question about the microphone may wait for its answer
+    /// and still start the take it was asked for.
+    static let answerWait = 30.0
+    /// How much longer than its stay a score may wait for the island to show
+    /// it, behind the notice of the next song.
+    static let scoreGrace = 6.0
 
     static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
         NotchSupport.isEnabled(in: defaults) && AppFeature.notchKaraoke.isAvailable(in: defaults)
@@ -52,16 +60,25 @@ enum NotchKaraokeSupport {
              player: playback.track.appPID)
     }
 
-    /// Whether the reading `next` ends a take of `song` last heard at
-    /// `position`: another song or none, this one stopped at its end, or
-    /// this one started over. A pause, a seek and a late correction of the
-    /// song's album or length all leave the take running.
-    static func isOver(_ next: NotchPlayback?, song: Song, position: Double?) -> Bool {
-        guard let next, song.isSame(as: Self.song(of: next)) else { return true }
-        guard next.duration > 0 else { return false }
-        if !next.isPlaying, next.elapsed >= next.duration - 2 { return true }
-        if let position, position >= next.duration - 3, next.elapsed < 3 { return true }
-        return false
+    /// Whether the reading `next` ends a take of `song`: another song or
+    /// none, this one stopped at its end, or this one started over. A pause,
+    /// a seek and a late correction of the song's album or length all leave
+    /// the take running. `position` is where the take last heard its song,
+    /// nil until it has heard it play at all, and `duration` the song's
+    /// length as the take knows it.
+    static func isOver(_ next: NotchPlayback?, song: Song, position: Double?, duration: Double = 0) -> Bool {
+        guard let next else { return true }
+        let named = Self.song(of: next)
+        guard song.isSame(as: named) else { return true }
+        // A name that only resembles the song's belongs to another recording
+        // when its length is another too.
+        if named.title != song.title, !named.title.isEmpty, !song.title.isEmpty,
+           duration > 0, next.duration > 0, abs(next.duration - duration) > 3 { return true }
+        // A take yet to hear its song play is still waiting for it to.
+        guard let position else { return false }
+        if next.duration > 0, !next.isPlaying, next.elapsed >= next.duration - 2 { return true }
+        let length = duration > 0 ? duration : next.duration
+        return length > 0 && position >= length - 3 && next.elapsed < 3
     }
 
     /// How a reading of the song's sound came to its end.

@@ -21,6 +21,9 @@ final class NotchKaraokeStage {
     private var placing = false
     private var settle: DispatchWorkItem?
     private var leave: DispatchWorkItem?
+    /// How long a score stays once it is seen, and when it goes regardless.
+    private var stay: TimeInterval?
+    private var deadline = 0.0
 
     private init() {}
 
@@ -34,6 +37,7 @@ final class NotchKaraokeStage {
     func show() {
         leave?.cancel()
         leave = nil
+        stay = nil
         guard islandWatch == nil else { place(); return }
         // The island says when it moves, opens or hides, before it has. The
         // words follow on the next turn of the main queue, and once more
@@ -42,17 +46,27 @@ final class NotchKaraokeStage {
         place()
     }
 
-    /// Shows for a while, for a score.
+    /// Shows for a while, for a score. The while starts over when the island
+    /// has had something of its own to say first, the next song's name as a
+    /// rule, though never by much.
     func show(for seconds: TimeInterval) {
         show()
+        stay = seconds
+        deadline = ProcessInfo.processInfo.systemUptime + seconds + NotchKaraokeSupport.scoreGrace
+        leave(after: seconds)
+    }
+
+    private func leave(after seconds: TimeInterval) {
+        leave?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.hide() }
         leave = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, seconds), execute: work)
     }
 
     func hide() {
         leave?.cancel()
         leave = nil
+        stay = nil
         settle?.cancel()
         settle = nil
         islandWatch = nil
@@ -95,7 +109,9 @@ final class NotchKaraokeStage {
         let moved = panel.frame != frame
         if moved { panel.setFrame(frame, display: false) }
         // Under the island, so whatever the island grows covers the words.
-        if moved || !panel.isVisible { NotchService.shared.orderBelowIsland(panel) }
+        let returning = !panel.isVisible
+        if moved || returning { NotchService.shared.orderBelowIsland(panel) }
+        if returning, let stay { leave(after: min(stay, deadline - ProcessInfo.processInfo.systemUptime)) }
     }
 
     private func makePanel() -> OverlayPanel {

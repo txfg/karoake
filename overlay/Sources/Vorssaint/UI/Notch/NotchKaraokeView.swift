@@ -34,7 +34,7 @@ struct NotchKaraokeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         // An answer given in System Settings is read here, not only when the
         // app next comes to the front.
-        .onAppear { permissions.refresh() }
+        .onAppear { permissions.refreshMicrophonePermission() }
     }
 
     /// Why the last press began nothing, or the invitation to press.
@@ -57,7 +57,7 @@ struct NotchKaraokeView: View {
 
     private var singing: some View {
         VStack(spacing: 12) {
-            NotchKaraokeLyrics(missing: text.noLyrics)
+            NotchKaraokeLyrics(missing: NotchLyricsSupport.isEnabled() ? text.noLyrics : text.lyricsOff)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             HStack(spacing: 10) {
                 NotchKaraokeMeterView(meter: service.meter)
@@ -74,8 +74,8 @@ struct NotchKaraokeView: View {
 }
 
 /// The words while singing with the island open, or why there are none to
-/// follow: the song has none, or nobody has yet agreed to look them up, which
-/// is asked here as the lyrics page asks it.
+/// follow: the song has none, lyrics are switched off, or nobody has yet
+/// agreed to look them up, which is asked here as the lyrics page asks it.
 private struct NotchKaraokeLyrics: View {
     let missing: String
     @ObservedObject private var lyrics = NotchLyricsService.shared
@@ -161,7 +161,7 @@ private struct NotchKaraokeResultView: View {
                                 ForEach(0..<2, id: \.self) { column in
                                     let part = parts[row * 2 + column]
                                     Text(part.title).foregroundStyle(.secondary)
-                                    Text(part.value.map(String.init) ?? "–").monospacedDigit()
+                                    Text(part.value.map { "\($0)" } ?? "–").monospacedDigit()
                                 }
                             }
                         }
