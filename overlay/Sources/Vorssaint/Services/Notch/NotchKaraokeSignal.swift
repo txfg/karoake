@@ -1,0 +1,586 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Vorssaint
+
+import Foundation
+
+/// The listening half of karaoke, kept free of Core Audio and AVFoundation so
+/// the tests can sing to it: a voice becomes a pitch, the song becomes the
+/// notes it is sounding, and the two are compared a frame at a time. The song
+/// is read as it plays, vocals and all. Nothing here separates or removes a
+/// voice, which would cost far more than a notch should.
+enum NotchKaraokeSignal {
+    /// Both the voice and the song are brought near this rate before any
+    /// analysis. A sung note and the harmonics that place it sit well below
+    /// its Nyquist limit, and every transform shrinks with the rate.
+    static let analysisRate = 16_000.0
+    /// Pitch classes are kept in steps of twenty cents: fine enough to tell
+    /// a flat note from a true one, coarse enough to stay a short list.
+    static let binsPerSemitone = 5
+    static let chromaBins = 12 * binsPerSemitone
+    static let centsPerBin = 100.0 / Double(binsPerSemitone)
+    /// Sung notes run from a low bass to a high soprano.
+    static let voiceRange = 70.0...1_000.0
+    /// How sure the tracker must be before a frame counts as a sung note.
+    static let voicedClarity = 0.55
+    /// A singer follows what they hear, and the song reaches the speaker a
+    /// moment after it is read. Each sung frame is compared with the song over
+    /// this much of the recent past, and a little ahead for a keen entry.
+    static let lagBehind = 0.45
+    static let lagAhead = 0.06
+    /// A song's note counts in full once it is this strong beside the frame's
+    /// strongest, so a melody under a loud bass line is still the melody.
+    static let fullSalience: Float = 0.6
+    /// The wrong notes a sung frame is also tried on, in cents. How well they
+    /// fit is what a careless singer would score on this song at this moment,
+    /// and the pitch score is counted from there.
+    static let controlShifts: [Double] = [100, 200, 600, 1_000, 1_100]
+    /// The wrong moments it is tried on as well, in seconds. A note that
+    /// fits the song as well a bar away as where it was sung is the song's
+    /// harmony, which a drone can sit on, and not its tune. Uneven on
+    /// purpose, so no tempo lines all of them up with a repeating phrase.
+    static let controlDelays: [Double] = [-3.1, -1.7, -0.9, 0.9, 1.7, 3.1]
+
+    /// How many samples to keep one of, to bring `sampleRate` near the
+    /// analysis rate without ever raising it.
+    static func decimation(for sampleRate: Double) -> Int {
+        guard sampleRate.isFinite, sampleRate > 0 else { return 1 }
+        return max(1, Int((sampleRate / analysisRate).rounded()))
+    }
+
+    static func midi(_ frequency: Double) -> Double { 69 + 12 * log2(frequency / 440) }
+
+    /// A level relative to full scale, in decibels, with silence at -120.
+    static func decibels(_ level: Float) -> Float {
+        level > 0.000_001 ? 20 * log10(level) : -120
+    }
+
+    /// The root mean square of a block of samples.
+    static func level(of samples: UnsafeBufferPointer<Float>) -> Float {
+        guard !samples.isEmpty else { return 0 }
+        var sum: Float = 0
+        for sample in samples { sum += sample * sample }
+        return (sum / Float(samples.count)).squareRoot()
+    }
+}
+
+/// A radix-two Fourier transform whose tables are built once. Accelerate
+/// would do the same work, but this arithmetic also has to run where the
+/// tests do, and at these sizes it is a rounding error of one core.
+struct NotchKaraokeFFT {
+    let size: Int
+    private let cosines: [Float]
+    private let sines: [Float]
+    private let reversed: [Int]
+
+    /// `size` is raised to a power of two.
+    init(size requested: Int) {
+        var size = 2
+        while size < requested { size <<= 1 }
+        self.size = size
+        var cosines = [Float](repeating: 0, count: size / 2)
+        var sines = [Float](repeating: 0, count: size / 2)
+        for index in 0..<size / 2 {
+            let angle = -2 * Double.pi * Double(index) / Double(size)
+            cosines[index] = Float(cos(angle))
+            sines[index] = Float(sin(angle))
+        }
+        self.cosines = cosines
+        self.sines = sines
+        var reversed = [Int](repeating: 0, count: size)
+        var bits = 0
+        while (1 << bits) < size { bits += 1 }
+        for index in 0..<size {
+            var value = index
+            var result = 0
+            for _ in 0..<bits {
+                result = (result << 1) | (value & 1)
+                value >>= 1
+            }
+            reversed[index] = result
+        }
+        self.reversed = reversed
+    }
+
+    /// Transforms in place. Both buffers hold `size` values.
+    func forward(real: inout [Float], imaginary: inout [Float]) {
+        guard real.count == size, imaginary.count == size else { return }
+        real.withUnsafeMutableBufferPointer { real in
+            imaginary.withUnsafeMutableBufferPointer { imaginary in
+                cosines.withUnsafeBufferPointer { cosines in
+                    sines.withUnsafeBufferPointer { sines in
+                        reversed.withUnsafeBufferPointer { reversed in
+                            for index in 0..<size where reversed[index] > index {
+                                let other = reversed[index]
+                                swap(&real[index], &real[other])
+                                swap(&imaginary[index], &imaginary[other])
+                            }
+                            var span = 2
+                            while span <= size {
+                                let half = span / 2
+                                let stride = size / span
+                                var start = 0
+                                while start < size {
+                                    for offset in 0..<half {
+                                        let cosine = cosines[offset * stride]
+                                        let sine = sines[offset * stride]
+                                        let upper = start + offset
+                                        let lower = upper + half
+                                        let turnedReal = real[lower] * cosine - imaginary[lower] * sine
+                                        let turnedImaginary = real[lower] * sine + imaginary[lower] * cosine
+                                        real[lower] = real[upper] - turnedReal
+                                        imaginary[lower] = imaginary[upper] - turnedImaginary
+                                        real[upper] += turnedReal
+                                        imaginary[upper] += turnedImaginary
+                                    }
+                                    start += span
+                                }
+                                span <<= 1
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Brings samples down to the analysis rate: a short low-pass against
+/// aliasing, then one sample kept in every few.
+struct NotchKaraokeDecimator {
+    let factor: Int
+    /// The rate of what comes out.
+    let outputRate: Double
+    private let taps: [Float]
+    private var pending: [Float] = []
+
+    init(sampleRate: Double) {
+        factor = NotchKaraokeSignal.decimation(for: sampleRate)
+        outputRate = sampleRate.isFinite && sampleRate > 0 ? sampleRate / Double(factor) : NotchKaraokeSignal.analysisRate
+        guard factor > 1 else { taps = [1]; return }
+        // A windowed sinc with its edge just under the new Nyquist limit.
+        let count = 8 * factor + 1
+        let cutoff = 0.45 / Double(factor)
+        var taps = [Float](repeating: 0, count: count)
+        var sum = 0.0
+        for index in 0..<count {
+            let offset = Double(index - count / 2)
+            let sinc = offset == 0 ? 2 * cutoff : sin(2 * Double.pi * cutoff * offset) / (Double.pi * offset)
+            let window = 0.54 - 0.46 * cos(2 * Double.pi * Double(index) / Double(count - 1))
+            taps[index] = Float(sinc * window)
+            sum += sinc * window
+        }
+        self.taps = taps.map { $0 / Float(sum) }
+    }
+
+    /// Appends what a stream's next buffer yields to `output`. The tail a
+    /// buffer leaves is carried into the next, so they join seamlessly.
+    mutating func process(_ input: UnsafeBufferPointer<Float>, into output: inout [Float]) {
+        guard factor > 1 else { output.append(contentsOf: input); return }
+        pending.append(contentsOf: input)
+        let used = pending.withUnsafeBufferPointer { reduce($0, into: &output) }
+        pending.removeFirst(used)
+    }
+
+    /// Appends what a block yields to `output`, and says how many of its
+    /// samples that used up. The block stands alone: nothing is carried.
+    @discardableResult
+    func reduce(_ input: UnsafeBufferPointer<Float>, into output: inout [Float]) -> Int {
+        guard factor > 1 else { output.append(contentsOf: input); return input.count }
+        let count = taps.count
+        var position = 0
+        taps.withUnsafeBufferPointer { taps in
+            while position + count <= input.count {
+                var sum: Float = 0
+                for tap in 0..<count { sum += input[position + tap] * taps[tap] }
+                output.append(sum)
+                position += factor
+            }
+        }
+        return position
+    }
+}
+
+/// One sung frame: how high, and how sure.
+struct NotchKaraokePitch: Equatable {
+    let frequency: Double
+    /// From 0 to 1. A clean held vowel reads above 0.9, a breath or a
+    /// consonant far below.
+    let clarity: Double
+}
+
+/// Finds the pitch of a voice with the McLeod method: the normalised
+/// autocorrelation of a frame, and the first of its peaks that stands nearly
+/// as tall as the tallest. Picking the first, rather than the tallest, is
+/// what keeps a note from being read an octave low.
+final class NotchKaraokePitchTracker {
+    let window: Int
+    private let sampleRate: Double
+    private let fft: NotchKaraokeFFT
+    private let shortestLag: Int
+    private let longestLag: Int
+    private var real: [Float]
+    private var imaginary: [Float]
+    private var correlation: [Float]
+
+    init(sampleRate: Double, window: Int) {
+        self.sampleRate = sampleRate
+        self.window = window
+        fft = NotchKaraokeFFT(size: window * 2)
+        shortestLag = max(2, Int(sampleRate / NotchKaraokeSignal.voiceRange.upperBound))
+        longestLag = min(window / 2, Int(sampleRate / NotchKaraokeSignal.voiceRange.lowerBound) + 1)
+        real = [Float](repeating: 0, count: fft.size)
+        imaginary = [Float](repeating: 0, count: fft.size)
+        correlation = [Float](repeating: 0, count: window / 2 + 2)
+    }
+
+    /// The pitch of `window` samples, or nil when no lag repeats.
+    func pitch(of frame: UnsafeBufferPointer<Float>) -> NotchKaraokePitch? {
+        guard frame.count == window, shortestLag + 1 < longestLag else { return nil }
+        for index in 0..<fft.size {
+            real[index] = index < window ? frame[index] : 0
+            imaginary[index] = 0
+        }
+        // Autocorrelation through the power spectrum. The frame is padded to
+        // twice its length, so no lag wraps around onto another.
+        fft.forward(real: &real, imaginary: &imaginary)
+        for index in 0..<fft.size {
+            real[index] = real[index] * real[index] + imaginary[index] * imaginary[index]
+            imaginary[index] = 0
+        }
+        fft.forward(real: &real, imaginary: &imaginary)
+        let scale = 1 / Float(fft.size)
+        // The energy the two overlapping halves share shrinks with the lag.
+        var energy: Float = 0
+        for sample in frame { energy += sample * sample }
+        guard energy > 0 else { return nil }
+        var shared = 2 * energy
+        for lag in 0...longestLag + 1 {
+            if lag > 0 {
+                let leaving = frame[lag - 1]
+                let entering = frame[window - lag]
+                shared -= leaving * leaving + entering * entering
+            }
+            correlation[lag] = shared > 0 ? min(1, max(-1, 2 * real[lag] * scale / shared)) : 0
+        }
+        // Peaks count only after the correlation has first fallen through
+        // zero, which leaves the trivial peak at no lag behind. Each stretch
+        // above zero has one, unless it is still climbing where the lags end.
+        var lag = 1
+        while lag <= longestLag, correlation[lag] > 0 { lag += 1 }
+        var peaks: [(lag: Int, value: Float)] = []
+        var tallest: Float = 0
+        while lag <= longestLag {
+            guard correlation[lag] > 0 else { lag += 1; continue }
+            var best = lag
+            while lag <= longestLag, correlation[lag] > 0 {
+                if correlation[lag] > correlation[best] { best = lag }
+                lag += 1
+            }
+            guard best >= shortestLag, correlation[best] >= correlation[best + 1],
+                  correlation[best] > correlation[best - 1] else { continue }
+            peaks.append((best, correlation[best]))
+            tallest = max(tallest, correlation[best])
+        }
+        guard let chosen = peaks.first(where: { $0.value >= 0.9 * tallest }) else { return nil }
+        // A parabola through the peak and its neighbours places it between samples.
+        let before = Double(correlation[chosen.lag - 1])
+        let peak = Double(correlation[chosen.lag])
+        let after = Double(correlation[chosen.lag + 1])
+        let curve = before - 2 * peak + after
+        let shift = curve < 0 ? min(0.5, max(-0.5, 0.5 * (before - after) / curve)) : 0
+        let frequency = sampleRate / (Double(chosen.lag) + shift)
+        guard frequency.isFinite, NotchKaraokeSignal.voiceRange.contains(frequency) else { return nil }
+        return NotchKaraokePitch(frequency: frequency, clarity: min(1, max(0, peak)))
+    }
+}
+
+/// The notes a song is sounding at one moment, folded into one octave.
+struct NotchKaraokeChroma {
+    /// One sounding note: where it sits above C, in cents, and how strongly
+    /// it stands out, from 0 to 1.
+    struct Note: Equatable {
+        let cents: Double
+        let strength: Float
+    }
+
+    let notes: [Note]
+    /// The song's level in decibels relative to full scale.
+    let level: Float
+    /// When it was read, on the clock the sung frames are read on.
+    let time: Double
+
+    /// `salience` says how far each pitch class stands out beside the
+    /// strongest, from 0 to 1. Its local peaks are the notes, each placed
+    /// between bins where its neighbours lean one way.
+    init(salience: [Float], level: Float, time: Double) {
+        let bins = salience.count
+        var notes: [Note] = []
+        for bin in 0..<bins where salience[bin] > 0.1 {
+            let before = salience[(bin + bins - 1) % bins]
+            let after = salience[(bin + 1) % bins]
+            let here = salience[bin]
+            // Of two equal neighbours the earlier one is the peak.
+            guard here > before, here >= after else { continue }
+            let curve = Double(before - 2 * here + after)
+            let lean = curve < 0 ? min(0.5, max(-0.5, 0.5 * Double(before - after) / curve)) : 0
+            notes.append(Note(cents: (Double(bin) + lean) * NotchKaraokeSignal.centsPerBin,
+                              strength: min(1, here / NotchKaraokeSignal.fullSalience)))
+        }
+        self.notes = notes
+        self.level = level
+        self.time = time
+    }
+
+    /// How well a note `cents` above C fits, with the song's nearest note's
+    /// distance from it in cents, positive when the sung note is sharp. A
+    /// note within thirty cents of one the song sounds fits in full, and the
+    /// fit is gone a little short of the next semitone.
+    func fit(cents: Double) -> (value: Float, offset: Double) {
+        var best: Float = 0
+        var bestOffset = 0.0
+        for note in notes {
+            var offset = (cents - note.cents).truncatingRemainder(dividingBy: 1_200)
+            if offset > 600 { offset -= 1_200 } else if offset < -600 { offset += 1_200 }
+            let distance = abs(offset)
+            guard distance < 80 else { continue }
+            let value = note.strength * Float(distance <= 30 ? 1 : 1 - (distance - 30) / 50)
+            if value > best { best = value; bestOffset = offset }
+        }
+        return (best, bestOffset)
+    }
+}
+
+/// Reads the notes out of the song itself: a long transform, then for every
+/// note a voice could sing, the sum of the spectrum at that note's harmonics.
+/// A sung or played note stands out where its harmonics line up, drums and
+/// noise line up nowhere, and folding the octaves together leaves which
+/// notes are sounding without needing to know who is making them.
+final class NotchKaraokeReference {
+    static let harmonics = 5
+    /// Long enough to tell a low note from its neighbour a semitone away.
+    static let size = 4096
+    private static let lowestNote = 36   // C2
+    private static let highestNote = 84  // C6
+
+    private let fft: NotchKaraokeFFT
+    private let sampleRate: Double
+    private let window: [Float]
+    private var real: [Float]
+    private var imaginary: [Float]
+    private var magnitudes: [Float]
+    /// For each candidate note, the spectrum bins of its harmonics.
+    private let harmonicBins: [[Float]]
+
+    init(sampleRate: Double, size: Int = NotchKaraokeReference.size) {
+        self.sampleRate = sampleRate
+        fft = NotchKaraokeFFT(size: size)
+        let count = fft.size
+        window = (0..<count).map { Float(0.5 - 0.5 * cos(2 * Double.pi * Double($0) / Double(count - 1))) }
+        real = [Float](repeating: 0, count: count)
+        imaginary = [Float](repeating: 0, count: count)
+        magnitudes = [Float](repeating: 0, count: count / 2)
+        let steps = (Self.highestNote - Self.lowestNote) * NotchKaraokeSignal.binsPerSemitone
+        let limit = Float(count / 2 - 2)
+        harmonicBins = (0..<steps).map { step in
+            let note = Double(Self.lowestNote) + Double(step) / Double(NotchKaraokeSignal.binsPerSemitone)
+            let frequency = 440 * pow(2, (note - 69) / 12)
+            return (1...Self.harmonics).compactMap { harmonic in
+                let bin = Float(frequency * Double(harmonic) * Double(count) / sampleRate)
+                return bin < limit ? bin : nil
+            }
+        }
+    }
+
+    /// The notes in `samples`, whose last sample is the newest. A shorter
+    /// block is read as it is, with less to tell close notes apart. Nil for
+    /// silence, which sounds no note.
+    func chroma(of samples: UnsafeBufferPointer<Float>, at time: Double) -> NotchKaraokeChroma? {
+        let count = fft.size
+        let used = min(count, samples.count)
+        guard used >= count / 4 else { return nil }
+        let level = NotchKaraokeSignal.level(of: UnsafeBufferPointer(rebasing: samples[(samples.count - used)...]))
+        guard level > 0.000_3 else { return nil }
+        let start = samples.count - used
+        // The taper is stretched over what there is, and the rest stays zero.
+        for index in 0..<count {
+            if index < used {
+                let taper = window[used == count ? index : index * (count - 1) / max(1, used - 1)]
+                real[index] = samples[start + index] * taper
+            } else {
+                real[index] = 0
+            }
+            imaginary[index] = 0
+        }
+        fft.forward(real: &real, imaginary: &imaginary)
+        // The square root tames a loud instrument, so a quieter voice still
+        // counts beside it.
+        for bin in 0..<count / 2 {
+            magnitudes[bin] = (real[bin] * real[bin] + imaginary[bin] * imaginary[bin]).squareRoot().squareRoot()
+        }
+        let bins = NotchKaraokeSignal.chromaBins
+        var folded = [Float](repeating: 0, count: bins)
+        for (step, harmonics) in harmonicBins.enumerated() {
+            guard !harmonics.isEmpty else { continue }
+            var sum: Float = 0
+            var weight: Float = 1
+            var total: Float = 0
+            for bin in harmonics {
+                let lower = Int(bin)
+                let part = bin - Float(lower)
+                sum += weight * (magnitudes[lower] * (1 - part) + magnitudes[lower + 1] * part)
+                total += weight
+                weight *= 0.8
+            }
+            // A note whose upper harmonics fall past the spectrum is judged
+            // on the ones that are left.
+            folded[step % bins] += sum / total
+        }
+        // What every pitch class has in common is the song's noise and
+        // drums. Above that floor, each stands beside the strongest.
+        let floor = folded.sorted()[bins / 2]
+        guard let peak = folded.max(), peak - floor > 0.000_01 else { return nil }
+        for bin in 0..<bins { folded[bin] = max(0, folded[bin] - floor) / (peak - floor) }
+        return NotchKaraokeChroma(salience: folded, level: NotchKaraokeSignal.decibels(level), time: time)
+    }
+}
+
+/// One analysed moment of a performance, small enough to keep every one of
+/// a long song.
+struct NotchKaraokeFrame: Equatable {
+    /// When it was heard, on the clock the song is read on.
+    var time: Double
+    /// Where the song was, in seconds.
+    var position: Float
+    /// The sung note as a MIDI number with its fraction, 0 when none was found.
+    var note: Float
+    var clarity: Float
+    /// The microphone's level in decibels relative to full scale.
+    var level: Float
+}
+
+/// Everything a performance leaves behind: what the voice did, and what the
+/// song was sounding meanwhile. No audio is in it.
+struct NotchKaraokeTake {
+    var frames: [NotchKaraokeFrame] = []
+    /// The song's notes in the order they were read.
+    var song: [NotchKaraokeChroma] = []
+    /// Seconds one frame stands for.
+    var frameDuration = 0.032
+}
+
+/// Turns the two streams into a take: the microphone as it arrives, and the
+/// song as snapshots of its latest sound. It owns no clock and no thread, and
+/// every call belongs on one queue. Nothing is judged here. What was sung is
+/// held against the song once the performance is over, with all of it in hand.
+final class NotchKaraokeListener {
+    /// The longest performance kept: about twenty minutes of frames, and of
+    /// the song read twenty times a second.
+    static let frameLimit = 40_000
+    static let songLimit = 24_000
+
+    private var decimator: NotchKaraokeDecimator
+    private var tracker: NotchKaraokePitchTracker
+    private var microphoneRate: Double
+    private var samples: [Float] = []
+    private var hop: Int
+    private var reference: NotchKaraokeReference?
+    private var songDecimator = NotchKaraokeDecimator(sampleRate: 0)
+    private var songRate = 0.0
+    private var songSamples: [Float] = []
+    private(set) var take = NotchKaraokeTake()
+
+    init(microphoneRate: Double) {
+        self.microphoneRate = microphoneRate
+        decimator = NotchKaraokeDecimator(sampleRate: microphoneRate)
+        let window = Self.window(for: decimator.outputRate)
+        tracker = NotchKaraokePitchTracker(sampleRate: decimator.outputRate, window: window)
+        hop = window / 2
+        take.frameDuration = Double(hop) / decimator.outputRate
+        take.frames.reserveCapacity(4_096)
+    }
+
+    /// About a fifteenth of a second: two periods of the lowest note, and
+    /// short enough to follow a melody.
+    private static func window(for rate: Double) -> Int {
+        var window = 256
+        while Double(window * 2) <= rate * 0.07 { window <<= 1 }
+        return window
+    }
+
+    /// A microphone that changes its rate mid-song, as a headset does when a
+    /// call takes it over, starts a new tracker. The frames already kept stay.
+    private func adopt(microphoneRate rate: Double) {
+        microphoneRate = rate
+        decimator = NotchKaraokeDecimator(sampleRate: rate)
+        let window = Self.window(for: decimator.outputRate)
+        tracker = NotchKaraokePitchTracker(sampleRate: decimator.outputRate, window: window)
+        hop = window / 2
+        take.frameDuration = Double(hop) / decimator.outputRate
+        samples.removeAll(keepingCapacity: true)
+    }
+
+    /// How many samples of the song, at its own rate, fill one reading.
+    static func songSamplesWanted(sampleRate: Double) -> Int {
+        let factor = NotchKaraokeSignal.decimation(for: sampleRate)
+        return (NotchKaraokeReference.size + 8) * factor + 1
+    }
+
+    /// The song's latest sound, oldest sample first, read at `time`.
+    func hearSong(_ block: UnsafeBufferPointer<Float>, sampleRate: Double, at time: Double) {
+        guard sampleRate.isFinite, sampleRate > 0, take.song.count < Self.songLimit,
+              time > take.song.last?.time ?? -.infinity else { return }
+        if reference == nil || songRate != sampleRate {
+            songDecimator = NotchKaraokeDecimator(sampleRate: sampleRate)
+            reference = NotchKaraokeReference(sampleRate: songDecimator.outputRate)
+            songRate = sampleRate
+        }
+        guard let reference else { return }
+        songSamples.removeAll(keepingCapacity: true)
+        songDecimator.reduce(block, into: &songSamples)
+        if let chroma = songSamples.withUnsafeBufferPointer({ reference.chroma(of: $0, at: time) }) {
+            take.song.append(chroma)
+        }
+    }
+
+    /// The microphone's next buffer. `position` says where the song is at a
+    /// time on the song's clock, or nil while it is not playing, and
+    /// `time` is when the buffer's last sample was heard. Returns the last
+    /// frame the buffer completed, for a live meter.
+    @discardableResult
+    func hearVoice(_ buffer: UnsafeBufferPointer<Float>, sampleRate: Double, at time: Double,
+                   position: (Double) -> Double?) -> NotchKaraokeFrame? {
+        guard sampleRate.isFinite, sampleRate > 0 else { return nil }
+        if sampleRate != microphoneRate { adopt(microphoneRate: sampleRate) }
+        decimator.process(buffer, into: &samples)
+        let window = tracker.window
+        var consumed = 0
+        var latest: NotchKaraokeFrame?
+        let ready = samples.count >= window ? (samples.count - window) / hop + 1 : 0
+        samples.withUnsafeBufferPointer { all in
+            for index in 0..<ready {
+                let frame = UnsafeBufferPointer(rebasing: all[consumed..<consumed + window])
+                // Frames completed earlier in this buffer were heard earlier.
+                let heard = time - Double(ready - 1 - index) * take.frameDuration
+                if let made = self.frame(frame, at: heard, position: position) { latest = made }
+                consumed += hop
+            }
+        }
+        if consumed > 0 { samples.removeFirst(consumed) }
+        return latest
+    }
+
+    private func frame(_ samples: UnsafeBufferPointer<Float>, at time: Double,
+                       position: (Double) -> Double?) -> NotchKaraokeFrame? {
+        // A paused song is not being sung to. Nothing is kept, and nothing
+        // is spent on the pitch either.
+        guard let position = position(time), position.isFinite else { return nil }
+        let level = NotchKaraokeSignal.decibels(NotchKaraokeSignal.level(of: samples))
+        var made = NotchKaraokeFrame(time: time, position: Float(position), note: 0, clarity: 0, level: level)
+        if level > -70, let pitch = tracker.pitch(of: samples) {
+            made.note = Float(NotchKaraokeSignal.midi(pitch.frequency))
+            made.clarity = Float(pitch.clarity)
+        }
+        if take.frames.count < Self.frameLimit { take.frames.append(made) }
+        return made
+    }
+}
