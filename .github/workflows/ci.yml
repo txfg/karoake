@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    name: Engine tests
+    runs-on: ubuntu-latest
+    container: swift:6.0.3-noble
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Test
+        run: swift test -c release -Xswiftc -enable-testing
+
+  app:
+    name: Vorssaint with karaoke
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      # The oldest toolchain Vorssaint's own CI builds with.
+      DEVELOPER_DIR: /Applications/Xcode_16.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Apply to the pinned Vorssaint
+        run: Tools/apply.sh
+
+      - name: Build
+        working-directory: work/vorssaint-utils
+        run: ./build.sh
+
+      - name: Selftest
+        working-directory: work/vorssaint-utils
+        run: ./build/Vorssaint --selftest
+
+      - name: Unit tests
+        working-directory: work/vorssaint-utils
+        run: ./build.sh --test

@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Vorssaint
+
+import Foundation
+
+/// Karaoke as the app sees it: where it sits in the catalog, when a take may
+/// run and when it is over, which words go with it, and that a sung song
+/// comes out with a fair score and a few plain remarks.
+enum NotchKaraokeTests {
+    static func run(_ suite: TestSuite) {
+        catalog(suite)
+        preferences(suite)
+        takes(suite)
+        words(suite)
+        scoring(suite)
+        strings(suite)
+    }
+
+    private static func catalog(_ suite: TestSuite) {
+        let karaoke = AppFeature.notchKaraoke
+        suite.expect(karaoke.group == .dynamicIsland && AppFeature.dynamicIslandExtensions.contains(karaoke)
+                     && !AppFeature.notch.initialInstallGroup.contains(karaoke) && !karaoke.installedByDefault
+                     && AppFeature.availabilityDefaults[karaoke.availabilityKey] as? Bool == false,
+                     "karaoke leaves with the island and comes only when picked, never with an update")
+        suite.expect(karaoke.enabledKeys == [DefaultsKey.notchKaraokeEnabled]
+                     && Defaults.registeredDefaults[DefaultsKey.notchKaraokeEnabled] as? Bool == false
+                     && SettingsBackupSupport.exportKeys().isSuperset(of: [DefaultsKey.notchKaraokeEnabled,
+                                                                           karaoke.availabilityKey]),
+                     "karaoke has one switch, off until chosen and carried by a backup")
+        suite.expect(karaoke.permissions == [.microphone, .audioCapture] && karaoke.onboardingPermissions.isEmpty
+                     && !karaoke.monitorsPermissionChanges(boolFor: { _ in true }) && karaoke.energyProfile == .idle,
+                     "karaoke asks for the microphone when a take starts and keeps nothing running between takes")
+        suite.expect(karaoke.settingsDestination == FeatureSettingsDestination(notch: .module(.music))
+                     && FeatureVisibilitySupport.features(for: .notch).contains(karaoke)
+                     && !FeaturePreset.allCases.contains { $0.features.contains(karaoke) },
+                     "karaoke is set up with the island's music and joins no preset")
+        func users(of permission: AppPermission, on: Set<String>, hidden: String = "",
+                   available: Set<AppFeature> = Set(AppFeature.allCases)) -> [AppFeature] {
+            AppFeature.activeFeatures(using: permission, isAvailable: { available.contains($0) },
+                                      boolFor: { on.contains($0) },
+                                      stringFor: { $0 == DefaultsKey.notchHiddenModules ? hidden : nil })
+        }
+        let chosen: Set<String> = [DefaultsKey.notchKaraokeEnabled, DefaultsKey.notchEnabled]
+        suite.expect(users(of: .microphone, on: chosen) == [karaoke]
+                     && users(of: .audioCapture, on: chosen).contains(karaoke)
+                     && users(of: .microphone, on: [DefaultsKey.notchEnabled]).isEmpty
+                     && users(of: .microphone, on: [DefaultsKey.notchKaraokeEnabled]).isEmpty
+                     && users(of: .microphone, on: chosen, hidden: "music").isEmpty
+                     && users(of: .audioCapture, on: chosen, hidden: "music") == [.mixer]
+                     && users(of: .microphone, on: chosen, available: Set(AppFeature.allCases).subtracting([.notch])).isEmpty,
+                     "karaoke counts as using the microphone and the Mac's sound only while it can run")
+    }
+
+    private static func preferences(_ suite: TestSuite) {
+        let domain = "com.vorssaint.tests.notch-karaoke"
+        let defaults = UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        defaults.set(true, forKey: AppFeature.notch.availabilityKey)
+        defaults.set(true, forKey: DefaultsKey.notchEnabled)
+        defaults.set(true, forKey: AppFeature.notchKaraoke.availabilityKey)
+        suite.expect(!NotchKaraokeSupport.isEnabled(in: defaults), "installed karaoke waits for its own switch")
+        defaults.set(true, forKey: DefaultsKey.notchKaraokeEnabled)
+        suite.expect(NotchKaraokeSupport.isEnabled(in: defaults), "karaoke runs once chosen with the island on")
+        defaults.set("music", forKey: DefaultsKey.notchHiddenModules)
+        suite.expect(!NotchKaraokeSupport.isEnabled(in: defaults), "hidden music takes karaoke with it")
+        defaults.removeObject(forKey: DefaultsKey.notchHiddenModules)
+        defaults.set(false, forKey: DefaultsKey.notchEnabled)
+        suite.expect(!NotchKaraokeSupport.isEnabled(in: defaults), "karaoke does not outlive the island")
+        defaults.set(true, forKey: DefaultsKey.notchEnabled)
+        defaults.set(false, forKey: AppFeature.notchKaraoke.availabilityKey)
+        suite.expect(!NotchKaraokeSupport.isEnabled(in: defaults) && defaults.bool(forKey: DefaultsKey.notchKaraokeEnabled),
+                     "removing karaoke stops it without erasing its switch")
+    }
+
+    private static func playback(_ title: String? = "Song", playing: Bool = true, elapsed: Double = 0,
+                                 duration: Double = 200, rate: Double = 1,
+                                 sampledAt: Date = Date(timeIntervalSinceReferenceDate: 1_000),
+                                 player: Int32? = 42, hasPosition: Bool = true) -> NotchPlayback {
+        let track = RadialNowPlayingSnapshot(title: title, artist: "Artist", album: nil, artworkData: nil,
+                                             appBundleIdentifier: "com.apple.Music", appPID: player)
+        return NotchPlayback(track: track, isPlaying: playing, elapsed: elapsed, duration: duration, rate: rate,
+                             sampledAt: sampledAt, canSeek: true, hasPosition: hasPosition)
+    }
+
+    private static func takes(_ suite: TestSuite) {
+        let song = NotchKaraokeSupport.song(of: playback(" Song "))
+        suite.expect(song == NotchKaraokeSupport.Song(title: "Song", player: 42), "a take belongs to a song and its player")
+        suite.expect(NotchKaraokeSupport.isOver(nil, song: song, position: 50)
+                     && NotchKaraokeSupport.isOver(playback("Next"), song: song, position: 50)
+                     && NotchKaraokeSupport.isOver(playback(player: 7), song: song, position: 50),
+                     "a take ends when nothing plays, another song starts or another player takes over")
+        suite.expect(!NotchKaraokeSupport.isOver(playback(playing: false, elapsed: 50), song: song, position: 50)
+                     && !NotchKaraokeSupport.isOver(playback(elapsed: 120), song: song, position: 50)
+                     && !NotchKaraokeSupport.isOver(playback(elapsed: 1), song: song, position: 50)
+                     && !NotchKaraokeSupport.isOver(playback(elapsed: 51, duration: 214), song: song, position: 50)
+                     && !NotchKaraokeSupport.isOver(playback(elapsed: 199), song: song, position: 198),
+                     "a pause, a seek, a corrected length and the song's last seconds leave a take running")
+        suite.expect(NotchKaraokeSupport.isOver(playback(playing: false, elapsed: 199.5), song: song, position: 199)
+                     && NotchKaraokeSupport.isOver(playback(elapsed: 0.5), song: song, position: 199)
+                     && !NotchKaraokeSupport.isOver(playback(elapsed: 0.5, duration: 0), song: song, position: 199)
+                     && !NotchKaraokeSupport.isOver(playback(elapsed: 0.5), song: song, position: nil),
+                     "a song that stops at its end or starts over ends its take, and a stream without a length does not")
+
+        let read = Date(timeIntervalSinceReferenceDate: 1_000)
+        let clock = NotchKaraokeSupport.clock(for: playback(elapsed: 30, sampledAt: read),
+                                              now: read.addingTimeInterval(2), uptime: 500)
+        suite.expect(clock.readAt == 498 && clock.position(at: 500) == 32 && clock.position(at: 510) == 42
+                     && clock.position(at: 490) == 30 && clock.position(at: 5_000) == 200,
+                     "the take's clock follows the player's reading on the system's uptime, within the song")
+        suite.expect(NotchKaraokeSupport.clock(for: playback(elapsed: 30, rate: 1.5, sampledAt: read), now: read, uptime: 500)
+                        .position(at: 510) == 45
+                     && NotchKaraokeSupport.clock(for: playback(playing: false, elapsed: 30), now: read, uptime: 500)
+                        .position(at: 510) == nil
+                     && NotchKaraokeSupport.clock(for: playback(elapsed: 30, hasPosition: false), now: read, uptime: 500)
+                        .position(at: 510) == nil
+                     && NotchKaraokeClock().position(at: 1) == nil,
+                     "the clock keeps the player's pace and is nowhere while the song is paused or tells no position")
+    }
+
+    private static func words(_ suite: TestSuite) {
+        let lyrics = NotchLyrics(lines: [NotchLyricLine(time: 10, text: "first"), NotchLyricLine(time: 14, text: ""),
+                                         NotchLyricLine(time: 20, text: "second"), NotchLyricLine(time: 50, text: "last")],
+                                 plain: "", instrumental: false)
+        let lines = NotchKaraokeSupport.lines(from: lyrics, offset: 0, duration: 55)
+        suite.expect(lines.map(\.text) == ["first", "second", "last"] && lines.map(\.start) == [10, 20, 50]
+                     && lines.map(\.end) == [14, 30, 55],
+                     "a sung line runs to the next one, to the longest a line is sung or to the song's end")
+        suite.expect(NotchKaraokeSupport.lines(from: lyrics, offset: 1.5, duration: 55).map(\.start) == [11.5, 21.5, 51.5]
+                     && NotchKaraokeSupport.lines(from: nil, offset: 0, duration: 55).isEmpty
+                     && NotchKaraokeSupport.lines(from: NotchLyrics(lines: lyrics.lines, plain: "", instrumental: true),
+                                                  offset: 0, duration: 55).isEmpty
+                     && NotchKaraokeSupport.lines(from: NotchLyrics(lines: [], plain: "words", instrumental: false),
+                                                  offset: 0, duration: 55).isEmpty,
+                     "lines follow the listener's adjustment, and only timed words of a sung song make any")
+        func verses(_ position: Double) -> [String?] {
+            let verses = NotchKaraokeSupport.verses(of: lyrics, at: position, offset: 0)
+            return [verses.now, verses.next]
+        }
+        suite.expect(verses(2) == [nil, "first"] && verses(11) == ["first", "second"] && verses(15) == ["♪", "second"]
+                     && verses(55) == ["last", nil],
+                     "the stage shows the line being sung over the next one, and a break as a note")
+    }
+
+    /// A singer on a melody of held notes, as the microphone would deliver it.
+    private static func take(cents: Double, seconds: Double = 24) -> NotchKaraokeTake {
+        let rate = 16_000.0
+        let melody: [Double] = [60, 62, 64, 65, 67, 65, 64, 62]
+        let listener = NotchKaraokeListener(microphoneRate: rate)
+        var phase = 0.0
+        var block = [Float](repeating: 0, count: 512)
+        for index in 0..<Int(seconds * rate / 512) {
+            let start = Double(index * 512) / rate
+            for sample in 0..<512 {
+                let time = start + Double(sample) / rate
+                // Each note is held for most of two seconds, then a breath.
+                let sounding = time.truncatingRemainder(dividingBy: 2) < 1.6
+                let note = melody[Int(time / 2) % melody.count] + cents / 100
+                phase += 2 * .pi * 440 * pow(2, (note - 69) / 12) / rate
+                block[sample] = sounding ? Float(0.2 * sin(phase) + 0.08 * sin(2 * phase)) : 0
+            }
+            block.withUnsafeBufferPointer {
+                _ = listener.hearVoice($0, sampleRate: rate, at: start + 0.032, position: { $0 })
+            }
+        }
+        return listener.take
+    }
+
+    private static func scoring(_ suite: TestSuite) {
+        let english = FeatureStrings.notchKaraoke(.enUS)
+        let lines = (0..<12).map { NotchKaraokeLine(start: Double($0) * 2, end: Double($0) * 2 + 2, text: "Line \($0 + 1)") }
+        let good = NotchKaraokeScoring.report(take: take(cents: 0), lines: lines)
+        // Without the song a note is held against the scale, which can tell a
+        // quarter of a semitone flat from sharp and not much more.
+        let flat = NotchKaraokeScoring.report(take: take(cents: -25), lines: lines)
+        suite.expect((good.score ?? 0) >= 85 && good.linesSung == 12 && !good.comparedWithSong && abs(good.tuning) <= 10,
+                     "a singer on the notes of every line scores well against the scale")
+        suite.expect((flat.pitch ?? 100) < (good.pitch ?? 0) - 20 && flat.tuning == -25
+                     && NotchKaraokeFeedback.bullets(for: flat, strings: english).contains("Pitch: 25 cents flat, aim higher"),
+                     "a flat singer scores lower and is told by how much")
+        let remarks = NotchKaraokeFeedback.bullets(for: good, strings: english)
+        suite.expect(!remarks.isEmpty && remarks.count <= 4 && remarks.allSatisfy { $0.count <= 70 && !$0.contains("%d") }
+                     && remarks == NotchKaraokeFeedback.bullets(for: good, strings: english),
+                     "feedback is a few short remarks, the same every time for the same take")
+        let silence = NotchKaraokeScoring.report(take: NotchKaraokeTake(), lines: lines)
+        suite.expect(silence.score == nil
+                     && NotchKaraokeFeedback.bullets(for: silence, strings: english) == [english.feedbackTooShort]
+                     && NotchKaraokeSupport.parts(of: silence, strings: english).map(\.title)
+                        == [english.pitch, english.timing, english.lines, english.steadiness],
+                     "a take without singing gets no score, one remark, and its four parts left blank")
+        let data = try? JSONEncoder().encode(flat)
+        suite.expect(data.flatMap { try? JSONDecoder().decode(NotchKaraokeReport.self, from: $0) } == flat,
+                     "a report is plain data that survives being written out and read back")
+    }
+
+    private static func strings(_ suite: TestSuite) {
+        let english = FeatureStrings.notchKaraoke(.enUS)
+        for language in AppLanguage.allCases {
+            let text = FeatureStrings.notchKaraoke(language)
+            let strings = Mirror(reflecting: text).children.compactMap { $0.value as? String }
+            suite.expect(strings.count == 33 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
+                         "karaoke has complete user-facing strings in \(language.rawValue)")
+            if language != .enUS {
+                suite.expect(text.description != english.description && text.hint != english.hint
+                             && text.feedbackFlat != english.feedbackFlat && text.ready != english.ready,
+                             "karaoke is translated in \(language.rawValue)")
+            }
+        }
+    }
+}
