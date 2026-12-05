@@ -24,6 +24,10 @@ if git -C "$target" apply --reverse --check "$patch" 2>/dev/null; then
     echo "The patch is already applied."
 elif git -C "$target" apply --check "$patch" 2>/dev/null; then
     git -C "$target" apply "$patch"
+elif [ $# -eq 0 ] && git -C "$target" checkout --quiet . && git -C "$target" apply --check "$patch" 2>/dev/null; then
+    # The clone this script made, holding an earlier version of the patch.
+    git -C "$target" apply "$patch"
+    echo "Replaced an earlier version of the patch."
 else
     echo "error: patches/vorssaint.patch does not apply to $target." >&2
     echo "Check out commit $commit there, or merge with: git -C \"$target\" apply --3way \"$patch\"" >&2
