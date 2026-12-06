@@ -399,7 +399,7 @@ private struct NotchKaraokeBurstView: View {
         guard time >= 0, time < show.duration else { return }
         // The desktop behind is dimmed a little, as a room is for a stage,
         // so that light shows on a bright window too.
-        let dim = min(1, time / 0.25) * min(1, (show.duration - time) / 0.5) * (show.stars >= 3 ? 0.42 : 0.28)
+        let dim = min(1, time / 0.25) * min(1, (show.duration - time) / 0.5) * (show.stars >= 3 ? 0.55 : 0.35)
         context.fill(Path(ellipseIn: disc(at: centre, radius: 310)),
                      with: .radialGradient(Gradient(colors: [Color.black.opacity(dim), Color.black.opacity(0)]),
                                            center: centre, startRadius: 40, endRadius: 310))
