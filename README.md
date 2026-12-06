@@ -2,7 +2,7 @@
 
 Sing along to whatever your Mac is playing. The lyrics float under the
 Dynamic Island, points and combos count up as you sing, and when the song ends
-its points come out of the notch with a firework as big as the take was good.
+its points come out of the notch with a burst of neon as big as the take was good.
 The music page then has the score and a few plain remarks about how it went.
 
 This is an add-on for [Vorssaint](https://github.com/vorssaint/vorssaint-utils),
@@ -90,12 +90,25 @@ keeps its count and one it calls right is doubled. Stars follow the score:
 five from 90, four from 75, three from 60, two from 40.
 
 The points then **come out of the notch** on a side picked for that take (left,
-right or below) with the stars, the score and a firework: one white puff for
-one star, a full coloured finale with rings and falling glitter for five. Each
-take's firework is laid out from that take, so no two are the same. It stays
-five seconds and fades, steps aside if the island has something of its own to
-say or the next take's words come out, and with Reduce Motion on the points
-simply appear.
+right or below) with the stars, the score and a short show in neon. Each take
+draws its act from six:
+
+| Act | What it is |
+|---|---|
+| Fireworks | bursts of sparks, with rings and falling glitter for the best takes |
+| Stars | star outlines that flicker on like signs, and a large one thrown out from the points |
+| Lights | lamps beside the island sweeping coloured beams over the desktop |
+| Streaks | lines of light shot out in every direction, the sideways ones with arrowheads |
+| Floor | a floor of small lights under the points, with waves of colour crossing it |
+| Confetti | paper thrown up from the points, tumbling as it falls |
+
+One or two stars play one act, three or four play two at once, and five stars
+play three. The act, its colours and where everything lands are laid out from
+that take, so no two shows are the same; the points card is edged and lit in
+the same colours, and the desktop behind is dimmed a little while it plays so
+the light shows on a bright window too. It stays five seconds and fades, steps
+aside if the island has something of its own to say or the next take's words
+come out, and with Reduce Motion on the points simply appear.
 
 ### Every song
 
@@ -110,7 +123,7 @@ song's name and where in it it is, and the microphone must not be muted.
   is not kept awake. About a second on the song's own notes brings out the
   words and the count, and from there on it is a take like any other. Lines
   that went by before you joined are not held against it.
-- A song nobody sang along with ends without a score or a firework, and the
+- A song nobody sang along with ends without a score or a show, and the
   last take's result stays on the page.
 - It never asks for the microphone by itself: allow it once with Start. macOS
   may still ask to allow system audio recording when the first song plays, if
@@ -230,8 +243,8 @@ listening takes about 0.55% of one core while you sing, a take grows by about
 215 KB a minute, and scoring a ten-minute take takes about 80 ms, once. Nothing
 runs between takes, and a take keeps the Mac and its display awake. With
 *Score every song* on, that listening runs whenever music plays; the Mac is
-kept awake only once somebody sings. The firework is drawn for two to four
-seconds, longer the better the take, and its clock then stops.
+kept awake only once somebody sings. The show at the end is drawn for one to
+four seconds, longer the better the take, and its clock then stops.
 
 ## Feedback
 
@@ -278,7 +291,7 @@ or not a take is running.
 
 | | |
 |---|---|
-| Engine, points and take logic, 55 tests on synthetic singers and songs (`swift test`) | passing on Linux, Swift 6.0.3 |
+| Engine, points, the end-of-song show and take logic, 57 tests on synthetic singers and songs (`swift test`) | passing on Linux, Swift 6.0.3 |
 | Patch applies cleanly to the pinned commit | checked |
 | Vorssaint's test source generator still runs with the new tests | checked |
 | Every changed or new Swift file parses | checked |
@@ -286,7 +299,7 @@ or not a take is running.
 | The app compiles, signs, installs and runs with karaoke in it (`./build.sh --dev --install`) | done once, on an Apple Silicon Mac with the macOS 26 SDK |
 | The app builds, its self-test passes and Vorssaint's own test suite passes with karaoke in it | on every push, by `.github/workflows/ci.yml` on macOS 15 with Xcode 16.2 |
 | The live pitch picture, and words borrowed for a video | logic tested, and compiled on a Mac by the same workflow; their drawing and the tap to line up **not yet** seen running |
-| Points, fireworks, scoring every song, the best take and the moved button | logic tested, and compiled on a Mac by the same workflow; **not yet** seen running |
+| Points, the neon show, scoring every song, the best take and the moved button | logic tested, and compiled on a Mac by the same workflow; **not yet** seen running |
 | Microphone, system audio and a scored take on a real Mac | one take, a YouTube video through the speakers: it started, listened and scored |
 | The floating lyrics beside Mission Control, Spaces and screen sharing | **not yet** |
 | Scores against real singers and real songs | **not yet**: synthetic audio only |

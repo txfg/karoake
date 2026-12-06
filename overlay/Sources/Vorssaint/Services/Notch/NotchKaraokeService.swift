@@ -326,7 +326,7 @@ final class NotchKaraokeService: ObservableObject {
             self.phase = .finished
             NotchKaraokeStage.shared.celebrate(
                 NotchKaraokeBurst(points: result.points, score: score, newBest: result.newBest,
-                                  firework: NotchKaraokeFirework(stars: NotchKaraokeTally.stars(for: score),
+                                  show: NotchKaraokeShow(stars: NotchKaraokeTally.stars(for: score),
                                                                  seed: UInt64(truncatingIfNeeded: title.hashValue &+ result.points))),
                 for: NotchKaraokeSupport.pointsStay)
             NotchService.shared.karaokeChanged()

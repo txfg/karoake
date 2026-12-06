@@ -19,7 +19,7 @@ struct NotchKaraokeResult: Equatable {
 enum NotchKaraokeSupport {
     /// How long a finished take's score stays under the island.
     static let scoreStay = 8.0
-    /// How long its points stay beside the island, fireworks and all.
+    /// How long its points stay beside the island, with all that goes off around them.
     static let pointsStay = 5.0
     /// A take that starts by itself is of a song, not of a clip or of an
     /// hour's mix: one this many seconds long at least, and at most.

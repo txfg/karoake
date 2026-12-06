@@ -372,6 +372,29 @@ enum NotchKaraokeTests {
                 && firework.place(of: firework.sparks[0], at: -1) == nil
         }, "and nothing is left in the air once it is over")
 
+        // The show a take ends with: one of a few acts for that take, and
+        // more of them at once the better it was.
+        let shows = (1...5).map { NotchKaraokeShow(stars: $0, seed: 7) }
+        suite.expect(shows[2] == NotchKaraokeShow(stars: 3, seed: 7) && shows[2] != NotchKaraokeShow(stars: 3, seed: 8)
+                     && shows.map(\.acts.count) == [1, 1, 2, 2, 3] && shows.allSatisfy { Set($0.acts).count == $0.acts.count },
+                     "a take's show is its own, with more acts in it the better the take")
+        let drawn = (0..<80).map { NotchKaraokeShow(stars: 1, seed: $0) }
+        suite.expect(Set(drawn.map(\.acts[0])).count == NotchKaraokeShow.Act.allCases.count && Set(drawn.map(\.side)).count == 3,
+                     "every act has its takes, and comes out of every side of the island")
+        suite.expect((0..<40).allSatisfy { seed in
+            let show = NotchKaraokeShow(stars: 1 + seed % 5, seed: UInt64(seed))
+            let after = show.duration + 0.01
+            return show.duration > 0.5 && show.duration < 4 && show.palette.count == 3
+                && (show.firework != nil) == show.acts.contains(.fireworks) && (show.floor != nil) == show.acts.contains(.floor)
+                && show.outlines.isEmpty != show.acts.contains(.stars) && show.beams.isEmpty != show.acts.contains(.lights)
+                && show.streaks.isEmpty != show.acts.contains(.streaks) && show.confetti.isEmpty != show.acts.contains(.confetti)
+                && show.outlines.allSatisfy { show.place(of: $0, at: after) == nil && show.place(of: $0, at: $0.at - 0.01) == nil }
+                && show.beams.allSatisfy { show.aim(of: $0, at: after) == nil }
+                && show.streaks.allSatisfy { show.place(of: $0, at: after) == nil }
+                && show.confetti.allSatisfy { show.place(of: $0, at: after) == nil }
+                && (show.floor.map { show.light(of: $0, column: 0, row: 0, at: after) == nil } ?? true)
+        }, "each act is what the show says plays, and all of it is out by the end")
+
         let text = FeatureStrings.notchKaraoke(.enUS)
         suite.expect(NotchKaraokeHit.allCases.map { NotchKaraokeSupport.word(for: $0, strings: text) } == ["Miss", "Good", "Great", "Perfect"]
                      && NotchKaraokeSupport.counts(of: run, strings: text).map(\.value) == [7, 0, 0, 0],
