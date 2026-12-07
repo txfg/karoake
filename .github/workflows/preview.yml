@@ -1,0 +1,39 @@
+name: Preview
+
+# Pictures of the show a take ends with, drawn on a Mac by the code the app
+# draws it with, whenever that code changes. They are kept with the run.
+on:
+  push:
+    paths:
+      - overlay/Sources/Vorssaint/UI/Notch/NotchKaraokeShowView.swift
+      - overlay/Sources/Vorssaint/Services/Notch/NotchKaraokeShow.swift
+      - overlay/Sources/Vorssaint/Services/Notch/NotchKaraokeGame.swift
+      - Tools/preview/**
+      - .github/workflows/preview.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  show:
+    name: Draw the show
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Draw
+        run: Tools/preview/render.sh build/preview frames
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: show
+          path: build/preview
+          retention-days: 14

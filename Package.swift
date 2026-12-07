@@ -29,6 +29,7 @@ let package = Package(
                 "overlay/Sources/Vorssaint/Services/Notch/NotchKaraokeSignal.swift",
                 "overlay/Sources/Vorssaint/Services/Notch/NotchKaraokeScoring.swift",
                 "overlay/Sources/Vorssaint/Services/Notch/NotchKaraokeGame.swift",
+                "overlay/Sources/Vorssaint/Services/Notch/NotchKaraokeShow.swift",
                 "overlay/Sources/Vorssaint/Services/Notch/NotchKaraokeSupport.swift",
                 "overlay/Sources/Vorssaint/Core/NotchKaraokeStrings.swift",
                 "Engine/Shims.swift",

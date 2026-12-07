@@ -387,13 +387,25 @@ enum NotchKaraokeTests {
             return show.duration > 0.5 && show.duration < 4 && show.palette.count == 3
                 && (show.firework != nil) == show.acts.contains(.fireworks) && (show.floor != nil) == show.acts.contains(.floor)
                 && show.outlines.isEmpty != show.acts.contains(.stars) && show.beams.isEmpty != show.acts.contains(.lights)
-                && show.streaks.isEmpty != show.acts.contains(.streaks) && show.confetti.isEmpty != show.acts.contains(.confetti)
+                && show.rays.isEmpty != show.acts.contains(.rays) && show.confetti.isEmpty != show.acts.contains(.confetti)
+                && NotchKaraokeShow.neon.contains(show.palette)
                 && show.outlines.allSatisfy { show.place(of: $0, at: after) == nil && show.place(of: $0, at: $0.at - 0.01) == nil }
                 && show.beams.allSatisfy { show.aim(of: $0, at: after) == nil }
-                && show.streaks.allSatisfy { show.place(of: $0, at: after) == nil }
+                && show.rays.allSatisfy { show.place(of: $0, at: after) == nil }
+                && show.glints.allSatisfy { show.place(of: $0, at: after) == nil }
+                && show.comets.allSatisfy { show.place(of: $0, at: after) == nil }
+                && show.bulbs.allSatisfy { show.glow(of: $0, at: after) == nil } && show.sign(at: after) == 0
                 && show.confetti.allSatisfy { show.place(of: $0, at: after) == nil }
                 && (show.floor.map { show.light(of: $0, column: 0, row: 0, at: after) == nil } ?? true)
-        }, "each act is what the show says plays, and all of it is out by the end")
+        }, "each act is what the show says plays, in one pair of colours, and all of it is out by the end")
+        // What is about the island is the same on both sides of it.
+        let lamps = NotchKaraokeShow(stars: 5, seed: 3, acts: [.lights])
+        suite.expect(lamps.acts == [.lights] && lamps.beams.count == 6 && stride(from: 0.0, to: lamps.duration, by: 0.1).allSatisfy { time in
+            stride(from: 0, to: lamps.beams.count, by: 2).allSatisfy { pair in
+                let left = lamps.aim(of: lamps.beams[pair], at: time), right = lamps.aim(of: lamps.beams[pair + 1], at: time)
+                return lamps.beams[pair].slot == -lamps.beams[pair + 1].slot && abs((left?.angle ?? 0) + (right?.angle ?? 0)) < 1e-9
+            }
+        }, "the lamps on one side of the island do what those on the other do, in a mirror")
 
         let text = FeatureStrings.notchKaraoke(.enUS)
         suite.expect(NotchKaraokeHit.allCases.map { NotchKaraokeSupport.word(for: $0, strings: text) } == ["Miss", "Good", "Great", "Perfect"]

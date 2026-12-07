@@ -1305,10 +1305,10 @@ index acf0d83..d149ff8 100644
                  defaults.set(automatic, forKey: DefaultsKey.notchShowPlayingMusic)
                  for module in [NotchModule.music, .controls] {
 diff --git a/build.sh b/build.sh
-index 84020e6..deba405 100755
+index 84020e6..337fc7b 100755
 --- a/build.sh
 +++ b/build.sh
-@@ -300,6 +300,12 @@ if (( TEST )); then
+@@ -300,6 +300,13 @@ if (( TEST )); then
          Sources/Vorssaint/Core/NotchClipboardSizeStrings.swift
          Sources/Vorssaint/Services/Notch/NotchLyricsSupport.swift
          Sources/Vorssaint/Services/Notch/NotchQueueSupport.swift
@@ -1317,6 +1317,7 @@ index 84020e6..deba405 100755
 +        Sources/Vorssaint/Services/Notch/NotchKaraokeScoring.swift
 +        Sources/Vorssaint/Services/Notch/NotchKaraokeSupport.swift
 +        Sources/Vorssaint/Services/Notch/NotchKaraokeGame.swift
++        Sources/Vorssaint/Services/Notch/NotchKaraokeShow.swift
 +        Sources/Vorssaint/Services/Notch/NotchKaraokeWords.swift
          Sources/Vorssaint/Services/Notch/NotchPreferredPlayer.swift
          Sources/Vorssaint/Core/NotchFilesStrings.swift

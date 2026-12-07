@@ -145,6 +145,7 @@ final class KaraokeGameTests: XCTestCase {
     func testAShowIsItsTakesOwnWithMoreActsTheBetterTheTake() {
         var seen = Set<NotchKaraokeShow.Act>()
         var sides = Set<NotchKaraokeShow.Side>()
+        var palettes = Set<[Double]>()
         for stars in 1...5 {
             for seed in UInt64(0)..<60 {
                 let show = NotchKaraokeShow(stars: stars, seed: seed)
@@ -154,43 +155,126 @@ final class KaraokeGameTests: XCTestCase {
                 XCTAssertEqual(show.firework != nil, show.acts.contains(.fireworks))
                 XCTAssertEqual(show.floor != nil, show.acts.contains(.floor))
                 XCTAssertEqual(!show.outlines.isEmpty, show.acts.contains(.stars))
+                XCTAssertEqual(!show.glints.isEmpty, show.acts.contains(.stars))
                 XCTAssertEqual(!show.beams.isEmpty, show.acts.contains(.lights))
-                XCTAssertEqual(!show.streaks.isEmpty, show.acts.contains(.streaks))
+                XCTAssertEqual(!show.rays.isEmpty, show.acts.contains(.rays))
                 XCTAssertEqual(!show.confetti.isEmpty, show.acts.contains(.confetti))
+                XCTAssertTrue(show.acts.contains(.stars) || show.comets.isEmpty)
+                XCTAssertTrue(show.acts.contains(.rays) || show.bulbs.isEmpty)
+                XCTAssertTrue(NotchKaraokeShow.neon.contains(show.palette), "lit in one of the pairs signs are made in")
                 XCTAssertGreaterThan(show.duration, 0.5)
                 XCTAssertLessThan(show.duration, 4, "over before the next song's first line")
                 seen.formUnion(show.acts)
                 sides.insert(show.side)
+                palettes.insert(show.palette)
             }
         }
         XCTAssertEqual(seen.count, NotchKaraokeShow.Act.allCases.count, "every act has its takes")
         XCTAssertEqual(sides.count, 3)
+        XCTAssertEqual(palettes.count, NotchKaraokeShow.neon.count)
         XCTAssertNotEqual(NotchKaraokeShow(stars: 5, seed: 1), NotchKaraokeShow(stars: 5, seed: 2))
+        // One act can be asked for by name, to be looked at alone.
+        for act in NotchKaraokeShow.Act.allCases {
+            XCTAssertEqual(NotchKaraokeShow(stars: 4, seed: 9, acts: [act]).acts, [act])
+        }
+    }
+
+    func testAShowIsComposedAndNotScattered() {
+        for stars in 1...5 {
+            for seed in UInt64(0)..<20 {
+                // The lamps on one side of the island do what those on the other do, in a mirror.
+                let lamps = NotchKaraokeShow(stars: stars, seed: seed, acts: [.lights])
+                XCTAssertEqual(lamps.beams.count, [1, 2, 2, 3, 3][stars - 1] * 2)
+                for pair in stride(from: 0, to: lamps.beams.count, by: 2) {
+                    let left = lamps.beams[pair], right = lamps.beams[pair + 1]
+                    XCTAssertEqual(left.slot, -right.slot)
+                    XCTAssertEqual(left.hue, right.hue)
+                    for time in stride(from: 0.0, to: lamps.duration, by: 0.07) {
+                        XCTAssertEqual(lamps.aim(of: left, at: time)?.angle ?? 0, -(lamps.aim(of: right, at: time)?.angle ?? 0),
+                                       accuracy: 1e-9)
+                    }
+                }
+                // The rays stand evenly round the points, by turns long and short, one colour each.
+                let sun = NotchKaraokeShow(stars: stars, seed: seed, acts: [.rays])
+                let between = 2 * Double.pi / Double(sun.rays.count)
+                for (index, ray) in sun.rays.enumerated() {
+                    XCTAssertEqual(ray.angle, (Double(index) + 0.5) * between, accuracy: 1e-9)
+                    XCTAssertEqual(ray.hue, sun.palette[index % 2])
+                    XCTAssertEqual(ray.length, sun.rays[index % 2].length)
+                }
+                XCTAssertEqual(sun.rays[1].length, sun.rays[0].length / 2, accuracy: 1e-9)
+                XCTAssertEqual(sun.bulbs.count, stars >= 3 ? sun.rays.count / 2 : 0)
+                // As many stars hung up as the take earned, the first the largest, in the two colours by turns.
+                let signs = NotchKaraokeShow(stars: stars, seed: seed, acts: [.stars])
+                XCTAssertEqual(signs.outlines.count, stars)
+                XCTAssertEqual(signs.outlines.map(\.size).max(), signs.outlines[0].size)
+                for (index, outline) in signs.outlines.enumerated() { XCTAssertEqual(outline.hue, signs.palette[index % 2]) }
+                // Paper comes from both ends of the island alike.
+                let paper = NotchKaraokeShow(stars: stars, seed: seed, acts: [.confetti])
+                XCTAssertEqual(paper.confetti.filter { $0.way < 0 }.count, paper.confetti.filter { $0.way > 0 }.count)
+                // A floor is as wide one side of its middle as the other, and nearer tiles are larger.
+                let lit = NotchKaraokeShow(stars: stars, seed: seed, acts: [.floor])
+                guard let floor = lit.floor else { return XCTFail("a floor was asked for") }
+                for row in 0..<floor.rows {
+                    let first = lit.tile(of: floor, column: 0, row: row), last = lit.tile(of: floor, column: floor.columns - 1, row: row)
+                    XCTAssertEqual(first.far.left, -last.far.right, accuracy: 1e-9)
+                    XCTAssertEqual(first.near.left, -last.near.right, accuracy: 1e-9)
+                    XCTAssertGreaterThan(first.near.y, first.far.y)
+                    XCTAssertGreaterThan(first.near.right - first.near.left, first.far.right - first.far.left)
+                    guard row > 0 else { continue }
+                    XCTAssertEqual(first.far.y, lit.tile(of: floor, column: 0, row: row - 1).near.y, accuracy: 1e-9)
+                }
+            }
+        }
     }
 
     func testAShowStaysInItsWindowAndGoesOut() {
         // The stage's window leaves about this much beside the points where
         // the island is at its widest, and under them. Above them is the
-        // top of the screen, which cuts off nothing that matters.
-        let beside = 300.0, under = 290.0
+        // top of the screen, which cuts off nothing that matters. What is
+        // about the island has half the window each side, and all its height.
+        let beside = 300.0, under = 290.0, half = 560.0, height = 380.0
         for stars in 1...5 {
             for seed in UInt64(0)..<40 {
                 let show = NotchKaraokeShow(stars: stars, seed: seed)
                 let moments = stride(from: 0.0, through: show.duration, by: 0.05)
                 let after = show.duration + 0.01
+                XCTAssertEqual(show.sign(at: after), 0)
+                XCTAssertEqual(show.sign(at: -0.01), 0)
                 for outline in show.outlines {
                     XCTAssertNil(show.place(of: outline, at: outline.at - 0.01))
                     XCTAssertNil(show.place(of: outline, at: after))
                     for time in moments {
+                        XCTAssertTrue((0...1).contains(show.sign(at: time)))
                         guard let place = show.place(of: outline, at: time) else { continue }
-                        XCTAssertLessThan(abs(place.x) + place.size, beside)
-                        XCTAssertLessThan(place.y + place.size, under)
+                        XCTAssertLessThan(abs(outline.x) + place.size, beside)
+                        XCTAssertLessThan(outline.y + place.size, under)
+                        XCTAssertTrue((0...1).contains(place.glow))
+                    }
+                }
+                for glint in show.glints {
+                    XCTAssertNil(show.place(of: glint, at: after))
+                    XCTAssertLessThan(abs(glint.x) + glint.size, beside)
+                    XCTAssertLessThan(glint.y + glint.size, under)
+                    XCTAssertFalse(abs(glint.x) < 70 && glint.y < 44, "never behind the points")
+                    for time in moments {
+                        guard let place = show.place(of: glint, at: time) else { continue }
+                        XCTAssertTrue((0...1).contains(place.glow) && place.size <= glint.size + 1e-9)
+                    }
+                }
+                for comet in show.comets {
+                    XCTAssertNil(show.place(of: comet, at: comet.at - 0.01))
+                    XCTAssertNil(show.place(of: comet, at: after))
+                    for time in moments {
+                        guard let place = show.place(of: comet, at: time) else { continue }
+                        XCTAssertLessThan(abs(place.x) + 10, beside)
+                        XCTAssertLessThan(place.y + 10, under)
                         XCTAssertTrue((0...1).contains(place.glow))
                     }
                 }
                 for beam in show.beams {
                     XCTAssertTrue((1...3).contains(abs(beam.slot)))
-                    XCTAssertLessThanOrEqual(beam.length, under)
+                    XCTAssertLessThanOrEqual(beam.length, height - 40)
                     XCTAssertNil(show.aim(of: beam, at: after))
                     for time in moments {
                         guard let aim = show.aim(of: beam, at: time) else { continue }
@@ -198,27 +282,37 @@ final class KaraokeGameTests: XCTestCase {
                         XCTAssertTrue((0...1).contains(aim.glow))
                     }
                 }
-                for streak in show.streaks {
-                    XCTAssertNil(show.place(of: streak, at: after))
+                for ray in show.rays {
+                    XCTAssertNil(show.place(of: ray, at: after))
                     for time in moments {
-                        guard let place = show.place(of: streak, at: time) else { continue }
+                        guard let place = show.place(of: ray, at: time) else { continue }
                         XCTAssertLessThanOrEqual(place.near, place.far)
-                        XCTAssertGreaterThanOrEqual(place.near, streak.from - 0.001, "it starts clear of the points")
+                        XCTAssertGreaterThanOrEqual(place.near, 49.9, "it starts clear of the points")
                         XCTAssertLessThan(place.far + 12, beside)
                         XCTAssertTrue((0...1).contains(place.glow))
                     }
                 }
+                for bulb in show.bulbs {
+                    XCTAssertNil(show.glow(of: bulb, at: after))
+                    XCTAssertLessThan(bulb.reach + 12, beside)
+                    for time in moments {
+                        guard let glow = show.glow(of: bulb, at: time) else { continue }
+                        XCTAssertTrue((0...1).contains(glow))
+                    }
+                }
                 if let floor = show.floor {
                     XCTAssertNil(show.light(of: floor, column: 0, row: 0, at: after))
+                    XCTAssertNil(show.light(of: floor, column: floor.columns, row: 0, at: floor.at + 0.5))
                     var brightest = 0.0
-                    for time in moments {
-                        for row in 0..<floor.rows {
-                            for column in 0..<floor.columns {
+                    for row in 0..<floor.rows {
+                        for column in 0..<floor.columns {
+                            let tile = show.tile(of: floor, column: column, row: row)
+                            XCTAssertLessThan(max(abs(tile.near.left), abs(tile.near.right)), half)
+                            XCTAssertLessThan(tile.near.y, height)
+                            XCTAssertGreaterThan(tile.far.y, 150, "under the points, not behind them")
+                            for time in moments {
                                 guard let light = show.light(of: floor, column: column, row: row, at: time) else { continue }
-                                XCTAssertLessThan(abs(light.x) + light.size, beside)
-                                XCTAssertLessThan(light.y + light.size, under)
-                                XCTAssertGreaterThan(light.y, 44, "under the points, not behind them")
-                                XCTAssertTrue((0...1).contains(light.glow) && (0..<1).contains(light.hue))
+                                XCTAssertTrue((0...1).contains(light.glow) && (0...1).contains(light.tone))
                                 brightest = max(brightest, light.glow)
                             }
                         }
@@ -227,10 +321,13 @@ final class KaraokeGameTests: XCTestCase {
                 }
                 for piece in show.confetti {
                     XCTAssertNil(show.place(of: piece, at: after))
+                    XCTAssertTrue(piece.tone.map { (0...2).contains($0) } ?? true)
                     for time in moments {
                         guard let place = show.place(of: piece, at: time) else { continue }
-                        XCTAssertLessThan(abs(place.x) + 10, beside)
-                        XCTAssertLessThan(place.y + 10, under)
+                        // From the end of an island at its widest.
+                        XCTAssertLessThan(abs(place.x) + 120 + 10, half)
+                        XCTAssertGreaterThanOrEqual(place.x * piece.way, -10, "away from the island, not across it")
+                        XCTAssertLessThan(place.y + 40 + 10, height)
                         XCTAssertTrue((-1...1).contains(place.face) && (0...1).contains(place.glow))
                     }
                 }
