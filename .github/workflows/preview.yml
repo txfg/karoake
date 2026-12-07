@@ -30,7 +30,7 @@ jobs:
           persist-credentials: false
 
       - name: Draw
-        run: Tools/preview/render.sh build/preview
+        run: Tools/preview/render.sh build/preview film
 
       # For looking at them where a run's files cannot be fetched.
       - name: Print
@@ -39,6 +39,11 @@ jobs:
             sips -s format jpeg -s formatOptions 82 "$sheet" --out "${sheet%.png}.jpg" >/dev/null
             echo "@@BEGIN $(basename "${sheet%.png}.jpg")"
             base64 -b 76 -i "${sheet%.png}.jpg"
+            echo "@@END"
+          done
+          for film in build/preview/*.mp4; do
+            echo "@@BEGIN $(basename "$film")"
+            base64 -b 76 -i "$film"
             echo "@@END"
           done
 

@@ -4,7 +4,7 @@
 # them with, into a folder of pictures. Needs a Mac; Vorssaint itself is
 # not needed, as what draws the show knows nothing of the rest of the app.
 #
-#   Tools/preview/render.sh [folder] [frames]
+#   Tools/preview/render.sh [folder] [film]
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 folder="${1:-build/preview}"

@@ -270,26 +270,30 @@ enum NotchKaraokeShowArt {
                 let colour = NotchKaraokeShowArt.neon(beam.hue)
                 if pass == .core {
                     // The lamp itself: a point of white, and its flare.
-                    let flare = CGRect(x: lamp.x - 15, y: lamp.y - 1.3, width: 30, height: 2.6)
+                    let flare = CGRect(x: lamp.x - 20, y: lamp.y - 1.6, width: 40, height: 3.2)
                     context.fill(Path(ellipseIn: flare), with: .color(colour.opacity(aim.glow * 0.9)))
-                    context.fill(Path(ellipseIn: disc(at: lamp, radius: 2.4)), with: .color(Color.white.opacity(aim.glow)))
+                    context.fill(Path(ellipseIn: disc(at: lamp, radius: 3)), with: .color(Color.white.opacity(aim.glow)))
                     continue
                 }
                 let length = CGFloat(beam.length)
                 let along = CGPoint(x: CGFloat(sin(aim.angle)), y: CGFloat(cos(aim.angle)))
                 let far = CGPoint(x: lamp.x + along.x * length, y: lamp.y + along.y * length)
-                let half = length * (pass == .halo ? 0.15 : 0.1)
-                var cone = Path()
-                cone.move(to: lamp)
-                cone.addLine(to: CGPoint(x: far.x + along.y * half, y: far.y - along.x * half))
-                cone.addLine(to: CGPoint(x: far.x - along.y * half, y: far.y + along.x * half))
-                cone.closeSubpath()
-                // Brightest at the lamp, and lost in the air well before its end.
-                let strength = aim.glow * (pass == .halo ? 0.4 : 0.7)
-                let fall = Gradient(stops: [.init(color: colour.opacity(strength), location: 0),
-                                            .init(color: colour.opacity(strength * 0.4), location: 0.45),
-                                            .init(color: colour.opacity(0), location: 1)])
-                context.fill(cone, with: .linearGradient(fall, startPoint: lamp, endPoint: far))
+                func cone(_ spread: CGFloat, _ colour: Color, _ strength: Double) {
+                    let half = length * spread
+                    var cone = Path()
+                    cone.move(to: lamp)
+                    cone.addLine(to: CGPoint(x: far.x + along.y * half, y: far.y - along.x * half))
+                    cone.addLine(to: CGPoint(x: far.x - along.y * half, y: far.y + along.x * half))
+                    cone.closeSubpath()
+                    // Brightest at the lamp, and lost in the air well before its end.
+                    let fall = Gradient(stops: [.init(color: colour.opacity(strength), location: 0),
+                                                .init(color: colour.opacity(strength * 0.4), location: 0.45),
+                                                .init(color: colour.opacity(0), location: 1)])
+                    context.fill(cone, with: .linearGradient(fall, startPoint: lamp, endPoint: far))
+                }
+                cone(pass == .halo ? 0.16 : 0.11, colour, aim.glow * (pass == .halo ? 0.5 : 0.8))
+                // And hottest down its middle.
+                if pass == .glow { cone(0.035, NotchKaraokeShowArt.pale(beam.hue), aim.glow * 0.45) }
             }
         }
 
@@ -300,13 +304,13 @@ enum NotchKaraokeShowArt {
                 var line = Path()
                 line.move(to: CGPoint(x: centre.x + along.x * CGFloat(place.near), y: centre.y + along.y * CGFloat(place.near)))
                 line.addLine(to: CGPoint(x: centre.x + along.x * CGFloat(place.far), y: centre.y + along.y * CGFloat(place.far)))
-                tube(line, hue: ray.hue, glow: place.glow, width: 2.6, pass, in: &context)
+                tube(line, hue: ray.hue, glow: place.glow, width: 3, pass, in: &context)
             }
             for bulb in show.bulbs {
                 guard let glow = show.glow(of: bulb, at: time) else { continue }
                 let middle = CGPoint(x: centre.x + CGFloat(cos(bulb.angle) * bulb.reach),
                                      y: centre.y + CGFloat(sin(bulb.angle) * bulb.reach))
-                spot(at: middle, radius: 2.6, hue: bulb.hue, glow: glow, pass, in: &context)
+                spot(at: middle, radius: 3.4, hue: bulb.hue, glow: glow, pass, in: &context)
             }
         }
 
@@ -316,10 +320,10 @@ enum NotchKaraokeShowArt {
                 let middle = CGPoint(x: centre.x + CGFloat(outline.x), y: centre.y + CGFloat(outline.y))
                 let radius = CGFloat(place.size)
                 tube(star(at: middle, radius: radius, turn: CGFloat(place.turn)), hue: outline.hue, glow: place.glow,
-                     width: radius >= 24 ? 2.6 : 2, pass, in: &context)
+                     width: radius >= 30 ? 3.2 : 2.4, pass, in: &context)
                 guard let inner = outline.inner else { continue }
                 tube(star(at: middle, radius: radius * 0.52, turn: CGFloat(place.turn)), hue: inner, glow: place.glow,
-                     width: 1.7, pass, in: &context)
+                     width: 2, pass, in: &context)
             }
         }
 
@@ -346,10 +350,10 @@ enum NotchKaraokeShowArt {
                     var piece = Path()
                     piece.move(to: last)
                     piece.addLine(to: next)
-                    tube(piece, hue: comet.hue, glow: head.glow * Double(left), width: 0.6 + 2.4 * left, pass, in: &context)
+                    tube(piece, hue: comet.hue, glow: head.glow * Double(left), width: 0.8 + 3.2 * left, pass, in: &context)
                     last = next
                 }
-                glint(at: front, radius: 8, turn: 0.4, hue: comet.hue, glow: head.glow, pass, in: &context)
+                glint(at: front, radius: 11, turn: 0.4, hue: comet.hue, glow: head.glow, pass, in: &context)
             }
         }
 
@@ -373,7 +377,7 @@ enum NotchKaraokeShowArt {
                 guard let place = firework.place(of: spark, at: time), place.glow > 0.02 else { continue }
                 let hue = hues[spark.burst]
                 let point = CGPoint(x: centre.x + CGFloat(place.x), y: centre.y + CGFloat(place.y))
-                let wide = CGFloat(spark.size)
+                let wide = CGFloat(spark.size) * 1.25
                 if pass == .halo {
                     context.fill(Path(ellipseIn: disc(at: point, radius: wide * 1.7)),
                                  with: .color(NotchKaraokeShowArt.neon(hue).opacity(place.glow * 0.55)))

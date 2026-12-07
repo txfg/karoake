@@ -207,14 +207,14 @@ struct NotchKaraokeShow: Equatable {
                 // Hung where a sign-writer would hang them: the largest low
                 // on one side, the next across from it, the rest between.
                 let hung: [(x: Double, y: Double, size: Double, tilt: Double)] = [
-                    (-98, 48, 30, -0.26), (106, 26, 19, 0.22), (60, 84, 12, 0.5), (-152, 0, 13, 0.3), (154, 74, 24, -0.18),
+                    (-104, 52, 40, -0.26), (114, 28, 26, 0.22), (58, 98, 16, 0.5), (-170, 2, 17, 0.3), (174, 86, 31, -0.18),
                 ]
                 let life = [1.3, 1.6, 2.0, 2.3, 2.6][tier]
                 for (index, star) in hung.prefix(stars).enumerated() {
                     outlines.append(Outline(at: start + Double(index) * 0.13, life: life - Double(index) * 0.08,
                                             x: flip * star.x + random.between(-5, 5), y: star.y + random.between(-4, 4),
                                             size: star.size, tilt: flip * star.tilt + random.between(-0.07, 0.07),
-                                            hue: palette[index % 2], inner: star.size >= 19 ? palette[(index + 1) % 2] : nil))
+                                            hue: palette[index % 2], inner: star.size >= 24 ? palette[(index + 1) % 2] : nil))
                 }
                 // Glints come and go about them, no two in one place.
                 let count = [2, 4, 6, 8, 12][tier]
@@ -227,7 +227,7 @@ struct NotchKaraokeShow: Equatable {
                     // Beside the points or under them, never behind them.
                     if abs(x) < 76, y < 50 { y = 50 + (50 - y) * 0.7 }
                     glints.append(Glint(at: start + 0.15 + random.between(0, life - 0.7), life: random.between(0.45, 0.8),
-                                        x: x, y: y, size: random.between(5, 10.5), hue: palette[index % 3]))
+                                        x: x, y: y, size: random.between(9, 17), hue: palette[index % 3]))
                 }
                 for index in 0..<[0, 0, 1, 2, 3][tier] {
                     let way = index % 2 == 0 ? flip : -flip
@@ -255,7 +255,7 @@ struct NotchKaraokeShow: Equatable {
                 }
             case .rays:
                 let count = [12, 16, 20, 24, 28][tier]
-                let long = [40.0, 48, 56, 64, 72][tier]
+                let long = [46.0, 56, 64, 74, 84][tier]
                 let life = [1.2, 1.5, 1.9, 2.2, 2.6][tier]
                 let round = random.between(0, 2 * .pi)
                 for index in 0..<count {
@@ -278,16 +278,16 @@ struct NotchKaraokeShow: Equatable {
                 floor = Floor(at: start, columns: 12, rows: [4, 5, 5, 6, 6][tier], waves: waves,
                               end: (waves.last ?? start) + 1.5)
             case .confetti:
-                let count = [16, 28, 42, 56, 72][tier]
+                let count = [24, 40, 60, 84, 110][tier]
                 for index in 0..<count {
                     let kind = Piece.Kind.allCases[random.below(Piece.Kind.allCases.count)]
                     let depth = random.between(0.7, 1.3)
                     let tone = random.below(4)
                     // The best takes are given a second salvo.
                     let salvo = stars == 5 && index >= count * 2 / 3 ? 0.55 : 0
-                    confetti.append(Piece(at: start + salvo + random.between(0, 0.14), life: random.between(1.5, 2.0),
-                                          way: index % 2 == 0 ? -1 : 1, vx: random.between(150, 560) * depth,
-                                          vy: random.between(20, 190), size: random.between(5, 8.5) * depth, kind: kind,
+                    confetti.append(Piece(at: start + salvo + random.between(0, 0.14), life: random.between(1.6, 2.1),
+                                          way: index % 2 == 0 ? -1 : 1, vx: random.between(110, 760),
+                                          vy: random.between(10, 220), size: random.between(7, 11.5) * depth, kind: kind,
                                           spin: random.between(4, 10), turn: random.between(-3, 3),
                                           tone: tone < 3 ? tone : nil, depth: depth))
                 }
@@ -422,7 +422,7 @@ struct NotchKaraokeShow: Equatable {
         let up = min(1, (time - floor.at) / 0.2) * min(1, (floor.end - time) / 0.4)
         let turn = Int((time - floor.at) / Self.step)
         let tone = (column + row) % 2
-        var glow = (column + row + turn) % 2 == 0 ? 0.5 : 0.1
+        var glow = (column + row + turn) % 2 == 0 ? 0.55 : 0.14
         // From the middle of the far edge, in tiles, a row counting for
         // more than a column as it is deeper than it is wide.
         let across = Double(column) + 0.5 - Double(floor.columns) / 2
@@ -446,7 +446,7 @@ struct NotchKaraokeShow: Equatable {
         // Shot out, slowed by the air, then fluttering down as paper does.
         let carried = (1 - exp(-1.8 * age)) / 1.8
         let flutter = 9 * sin(age * 5 + piece.spin)
-        return (piece.way * (piece.vx * carried + flutter), piece.vy * carried + 58 * age * age.squareRoot() * piece.depth,
+        return (piece.way * (piece.vx * carried + flutter), piece.vy * carried + 48 * age * age.squareRoot() * piece.depth,
                 piece.turn * age + piece.spin, cos(piece.spin * age), min(1, age / 0.05) * min(1, (piece.life - age) / 0.35))
     }
 }

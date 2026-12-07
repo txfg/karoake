@@ -2,14 +2,16 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import AVFoundation
 import SwiftUI
 
 /// Draws moments of the show a take ends with into pictures, with the
 /// very code the app draws them with, over a desktop made up for it: a
 /// sheet of moments for each act alone and for a few whole shows, and,
-/// asked for frames, every frame of a few of them for a film.
+/// asked for a film, two of them: the acts one after the other, and
+/// the takes.
 ///
-///     Tools/preview/render.sh [folder] [frames]
+///     Tools/preview/render.sh [folder] [film]
 @main
 enum ShowPreview {
     static let stage = CGSize(width: 1160, height: 400)
@@ -38,6 +40,7 @@ enum ShowPreview {
         scenes.append(Shot(name: "take-4-stars", show: NotchKaraokeShow(stars: 4, seed: 21)))
         scenes.append(Shot(name: "take-5-stars", show: NotchKaraokeShow(stars: 5, seed: 2), best: true))
         scenes.append(Shot(name: "take-5-stars-again", show: NotchKaraokeShow(stars: 5, seed: 17)))
+        scenes.append(Shot(name: "take-5-stars-thrice", show: NotchKaraokeShow(stars: 5, seed: 31, acts: [.stars, .lights, .confetti])))
         scenes.append(Shot(name: "light-desk-rays-lights", show: NotchKaraokeShow(stars: 4, seed: 3, acts: [.rays, .lights]), light: true))
         scenes.append(Shot(name: "light-desk-stars-floor", show: NotchKaraokeShow(stars: 5, seed: 6, acts: [.stars, .floor, .confetti]),
                             light: true))
@@ -57,17 +60,57 @@ enum ShowPreview {
             print("drew", scene.name, scene.show.acts.map { "\($0)" }.joined(separator: "+"))
         }
 
-        guard arguments.dropFirst().first == "frames" else { return }
-        for scene in scenes where scene.name.hasPrefix("take-") || scene.name.hasPrefix("act-") {
-            let frames = folder.appendingPathComponent("frames/" + scene.name)
-            try FileManager.default.createDirectory(at: frames, withIntermediateDirectories: true)
-            let last = NotchKaraokeBurstFrame.lasting(scene.show) + 0.5
+        guard arguments.dropFirst().first == "film" else { return }
+        try film(scenes.filter { $0.name.hasPrefix("act-") }, to: folder.appendingPathComponent("acts.mp4"))
+        try film(scenes.filter { !$0.name.hasPrefix("act-") }, to: folder.appendingPathComponent("takes.mp4"))
+    }
+
+    /// One after the other, each from its first moment to a little after its last.
+    @MainActor
+    static func film(_ scenes: [Shot], to url: URL) throws {
+        try? FileManager.default.removeItem(at: url)
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: Int(stage.width), AVVideoHeightKey: Int(stage.height),
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 2_400_000],
+        ])
+        let frames = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32ARGB,
+            kCVPixelBufferWidthKey as String: Int(stage.width), kCVPixelBufferHeightKey as String: Int(stage.height),
+        ])
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+        writer.startSession(atSourceTime: .zero)
+        var count: Int64 = 0
+        for scene in scenes {
+            let last = NotchKaraokeBurstFrame.lasting(scene.show) + 0.7
             for index in 0..<Int(last * 30) {
-                let name = String(format: "%04d.jpg", index)
-                try write(Desk(scene: scene, age: Double(index) / 30, label: false), to: frames.appendingPathComponent(name), scale: 1)
+                let renderer = ImageRenderer(content: Desk(scene: scene, age: Double(index) / 30))
+                renderer.scale = 1
+                guard let image = renderer.cgImage, let pool = frames.pixelBufferPool else { throw CocoaError(.fileWriteUnknown) }
+                var made: CVPixelBuffer?
+                CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
+                guard let buffer = made else { throw CocoaError(.fileWriteUnknown) }
+                CVPixelBufferLockBaseAddress(buffer, [])
+                let canvas = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: Int(stage.width), height: Int(stage.height),
+                                       bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
+                                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                       bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue)
+                canvas?.draw(image, in: CGRect(origin: .zero, size: stage))
+                CVPixelBufferUnlockBaseAddress(buffer, [])
+                while !input.isReadyForMoreMediaData { Thread.sleep(forTimeInterval: 0.005) }
+                guard frames.append(buffer, withPresentationTime: CMTime(value: count, timescale: 30)) else {
+                    throw writer.error ?? CocoaError(.fileWriteUnknown)
+                }
+                count += 1
             }
             print("filmed", scene.name)
         }
+        input.markAsFinished()
+        let done = DispatchSemaphore(value: 0)
+        writer.finishWriting { done.signal() }
+        done.wait()
+        guard writer.status == .completed else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
     }
 
     @MainActor
