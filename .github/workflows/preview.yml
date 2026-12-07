@@ -30,7 +30,17 @@ jobs:
           persist-credentials: false
 
       - name: Draw
-        run: Tools/preview/render.sh build/preview frames
+        run: Tools/preview/render.sh build/preview
+
+      # For looking at them where a run's files cannot be fetched.
+      - name: Print
+        run: |
+          for sheet in build/preview/*.png; do
+            sips -s format jpeg -s formatOptions 82 "$sheet" --out "${sheet%.png}.jpg" >/dev/null
+            echo "@@BEGIN $(basename "${sheet%.png}.jpg")"
+            base64 -b 76 -i "${sheet%.png}.jpg"
+            echo "@@END"
+          done
 
       - uses: actions/upload-artifact@v4
         with:
