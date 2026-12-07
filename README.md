@@ -96,17 +96,21 @@ draws its act from six:
 | Act | What it is |
 |---|---|
 | Fireworks | bursts of sparks, with rings and falling glitter for the best takes |
-| Stars | star outlines that flicker on like signs, and a large one thrown out from the points |
-| Lights | lamps beside the island sweeping coloured beams over the desktop |
-| Streaks | lines of light shot out in every direction, the sideways ones with arrowheads |
-| Floor | a floor of small lights under the points, with waves of colour crossing it |
-| Confetti | paper thrown up from the points, tumbling as it falls |
+| Stars | as many stars as the take earned, hung up as neon signs, with glints about them and shooting stars behind for the best |
+| Lights | lamps beside the island in mirrored pairs, crossing soft beams over the desktop |
+| Rays | a sunburst of tubes round the points, lit in a chase, by turns long and short, with a lamp blinking between each two |
+| Floor | a dance floor under the island running away from the eye, its tiles two colours lit by turns, with waves crossing it |
+| Confetti | paper shot out from both ends of the island: slips, rounds and curls, tumbling as they fall |
 
 One or two stars play one act, three or four play two at once, and five stars
-play three. The act, its colours and where everything lands are laid out from
-that take, so no two shows are the same; the points card is edged and lit in
-the same colours, and the desktop behind is dimmed a little while it plays so
-the light shows on a bright window too. It stays five seconds and fades, steps
+play three. Each show is lit in one of six pairs of colours that neon signs
+are made in, and the take decides the pair, the acts and which way round
+everything hangs, so shows differ while each one looks of a piece. Light is
+drawn as light is seen: each tube with its own glow, wide and close, and a
+white heart, adding up where beams cross. A tube under the island burns for as
+long as the show lasts, the points card is edged and lit in the same pair, and
+the desktop behind is dimmed a little so the light shows on a bright window
+too. It stays five seconds and fades, steps
 aside if the island has something of its own to say or the next take's words
 come out, and with Reduce Motion on the points simply appear.
 
@@ -244,7 +248,9 @@ listening takes about 0.55% of one core while you sing, a take grows by about
 runs between takes, and a take keeps the Mac and its display awake. With
 *Score every song* on, that listening runs whenever music plays; the Mac is
 kept awake only once somebody sings. The show at the end is drawn for one to
-four seconds, longer the better the take, and its clock then stops.
+four seconds, longer the better the take, and its clock then stops; its glow
+is two blurred layers of the stage's window a frame, which has not been
+measured on an older Mac.
 
 ## Feedback
 
@@ -285,13 +291,14 @@ or not a take is running.
 | `patches/vorssaint.patch` | Edits to existing Vorssaint files: catalog entry, settings switches, the button beside the playback buttons, audio reader seam, borrowed words in the lyrics page, permission texts, privacy and permission docs |
 | `UPSTREAM` | The Vorssaint commit the patch is made against |
 | `Tools/apply.sh` | Clones that commit and applies both |
+| `Tools/preview/` | Draws moments of the end-of-song show into pictures, and films it, with the code the app draws it with. Needs a Mac, not Vorssaint |
 | `Package.swift`, `Engine/` | Scaffolding that builds and tests the engine on its own, off a Mac. Not part of what goes into Vorssaint |
 
 ## What is verified
 
 | | |
 |---|---|
-| Engine, points, the end-of-song show and take logic, 57 tests on synthetic singers and songs (`swift test`) | passing on Linux, Swift 6.0.3 |
+| Engine, points, the end-of-song show and take logic, 58 tests on synthetic singers and songs (`swift test`) | passing on Linux, Swift 6.0.3 |
 | Patch applies cleanly to the pinned commit | checked |
 | Vorssaint's test source generator still runs with the new tests | checked |
 | Every changed or new Swift file parses | checked |
@@ -299,7 +306,8 @@ or not a take is running.
 | The app compiles, signs, installs and runs with karaoke in it (`./build.sh --dev --install`) | done once, on an Apple Silicon Mac with the macOS 26 SDK |
 | The app builds, its self-test passes and Vorssaint's own test suite passes with karaoke in it | on every push, by `.github/workflows/ci.yml` on macOS 15 with Xcode 16.2 |
 | The live pitch picture, and words borrowed for a video | logic tested, and compiled on a Mac by the same workflow; their drawing and the tap to line up **not yet** seen running |
-| Points, the neon show, scoring every song, the best take and the moved button | logic tested, and compiled on a Mac by the same workflow; **not yet** seen running |
+| The neon show's drawing | drawn on a Mac by the app's own code over a made-up desktop, and looked at, on every change (`.github/workflows/preview.yml`); **not yet** seen in the running app |
+| Points, scoring every song, the best take and the moved button | logic tested, and compiled on a Mac by the same workflow; **not yet** seen running |
 | Microphone, system audio and a scored take on a real Mac | one take, a YouTube video through the speakers: it started, listened and scored |
 | The floating lyrics beside Mission Control, Spaces and screen sharing | **not yet** |
 | Scores against real singers and real songs | **not yet**: synthetic audio only |
@@ -315,6 +323,16 @@ After changing Vorssaint's own files in `work/vorssaint-utils`, refresh the patc
 ```bash
 git -C work/vorssaint-utils diff > patches/vorssaint.patch
 ```
+
+To look at the end-of-song show without building Vorssaint, on a Mac:
+
+```bash
+Tools/preview/render.sh build/preview film
+```
+
+It writes a sheet of moments for each act and for a few takes, and two short
+films. The Preview workflow does the same on every change to the show and
+keeps the result with the run.
 
 ## License
 
